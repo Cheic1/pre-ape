@@ -6,6 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `AGENTS.md` (imported above) is the source of truth for architecture, deploy shape and invariants. `README.md` is partly stale (it mentions Google OAuth/Drive and a `/pre-ape/` base href for local builds): trust `AGENTS.md` where they disagree.
 
+## GSD workflow
+
+This repo uses GSD (Get Shit Done) for spec-driven work: planning state in `.planning/` (codebase map in `.planning/codebase/`, settings in `.planning/config.json`). Install locally with `npx get-shit-done-cc@1.42.3 --claude --local` (`.claude/` is gitignored); usage in `docs/GSD.md`.
+
 ## Commands
 
 The host has no Flutter SDK and no Python deps; everything runs in Docker.
