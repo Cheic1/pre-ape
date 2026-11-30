@@ -52,3 +52,10 @@ Pods/
 .claude/worktrees/
 backups/
 backend/.e2e_static/
+
+# GSD (Get Shit Done) – installato in locale da ogni macchina con
+# `npx get-shit-done-cc@1.42.3 --claude --local` (vedi docs/GSD.md).
+# L'installer scrive percorsi assoluti (node, cartella del repo): non va committato.
+# I documenti di progetto GSD stanno in .planning/ e quelli SI committano.
+.claude/
+.opencode/
