@@ -18,6 +18,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../models/account.dart';
 import '../models/energy.dart';
 import '../models/legal.dart';
 import '../models/survey.dart';
@@ -380,6 +381,63 @@ class ApiClient {
     return CenedSheet.fromJson(json);
   }
 
+  /// `GET /api/v1/surveys/{id}/cened-check?format=` → errori e avvisi da
+  /// vedere prima di scaricare il file CENED.
+  Future<CenedCheck> getCenedCheck(String surveyId, String format) async {
+    final f = Uri.encodeQueryComponent(format);
+    final json = await _request(
+        'GET', '$_apiPrefix/surveys/$surveyId/cened-check?format=$f');
+    return CenedCheck.fromJson(json);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Studio e segnalazioni
+  // ---------------------------------------------------------------------------
+
+  /// `GET /api/v1/me/studio` → intestazione dello studio per il report.
+  Future<StudioProfile> getStudio() async =>
+      StudioProfile.fromJson(await _request('GET', '$_apiPrefix/me/studio'));
+
+  /// `PUT /api/v1/me/studio` (sostituisce tutto il profilo).
+  Future<StudioProfile> saveStudio(StudioProfile profile) async =>
+      StudioProfile.fromJson(await _request('PUT', '$_apiPrefix/me/studio',
+          body: profile.toJson()));
+
+  /// `POST /api/v1/feedback` («Segnala un problema»).
+  /// Testo dettato → proposta di campi del sopralluogo (`POST /dettatura`).
+  Future<DictationResult> parseDictation(String text, {bool useAi = true}) async =>
+      DictationResult.fromJson(await _request('POST', '$_apiPrefix/dettatura',
+          body: {'text': text, 'use_ai': useAi}));
+
+  /// true se il server ha un modello AI con visione per le foto.
+  Future<bool> fotoAiEnabled() async =>
+      (await _request('GET', '$_apiPrefix/foto-ai/status'))['enabled'] == true;
+
+  /// Foto (etichetta, data-URL) → proposta di campi (`POST /foto-ai`).
+  Future<DictationResult> analyzePhotos(List<({String label, String dataUrl})> photos) async =>
+      DictationResult.fromJson(await _request('POST', '$_apiPrefix/foto-ai',
+          body: {
+            'foto': [
+              for (final p in photos) {'data_url': p.dataUrl, 'etichetta': p.label},
+            ],
+          },
+          timeout: const Duration(seconds: 120)));
+
+  Future<FeedbackItem> sendFeedback({
+    required String message,
+    String category = 'problema',
+    String? context,
+    String? surveyId,
+    String? appVersion,
+  }) async =>
+      FeedbackItem.fromJson(await _request('POST', '$_apiPrefix/feedback', body: {
+        'category': category,
+        'message': message,
+        if (context != null) 'context': context,
+        if (surveyId != null) 'survey_id': surveyId,
+        if (appVersion != null) 'app_version': appVersion,
+      }));
+
   // ---------------------------------------------------------------------------
   // Transport
   // ---------------------------------------------------------------------------
@@ -507,8 +565,24 @@ class ApiClient {
     return ApiException(status, message, detail: detail);
   }
 
+  /// Messaggi del server (in inglese nel contratto) mostrati in italiano.
+  static const Map<String, String> italianDetails = {
+    'Incorrect email or password': 'Email o password non corretti',
+    'Email already registered': 'Esiste già un account con questa email',
+    'Not authenticated': 'Sessione scaduta: accedi di nuovo',
+    'Survey not found': 'Sopralluogo non trovato',
+    'Document not found': 'Documento non trovato',
+    'Rate limit exceeded for auth endpoints':
+        'Troppi tentativi: riprova tra un minuto',
+    'Request body too large': 'Dati troppo grandi da inviare (foto troppo pesanti?)',
+    'Too many reports today': 'Troppe segnalazioni oggi: riprova domani',
+    'Admin only': 'Riservato all\'amministratore',
+  };
+
   String _messageFor(int status, Object? detail) {
-    if (detail is String && detail.isNotEmpty) return detail;
+    if (detail is String && detail.isNotEmpty) {
+      return italianDetails[detail] ?? detail;
+    }
     if (detail is List) {
       final errors = detail
           .whereType<Map>()

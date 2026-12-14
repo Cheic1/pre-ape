@@ -15,6 +15,8 @@ class Step4Systems extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final gen = ref.watch(surveyProvider.select((n) => n.data.building['generatore']));
     final isLocal = _local.contains(gen);
+    final gen2 = ref.watch(
+        surveyProvider.select((n) => n.data.building['generatore_integrazione']));
 
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -27,6 +29,9 @@ class Step4Systems extends ConsumerWidget {
             const ChoiceField(fieldKey: 'generatore', label: 'Generatore', options: generatoreOpts),
             if (usesFuel(gen))
               const ChoiceField(fieldKey: 'combustibile', label: 'Combustibile', options: combustibileOpts),
+            if (gen == 'caldaia_biomassa')
+              const ChoiceField(
+                  fieldKey: 'combustibile', label: 'Combustibile', options: combustibileBiomassaOpts),
             const Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -52,6 +57,33 @@ class Step4Systems extends ConsumerWidget {
                 ),
               ],
             ),
+            if (isHeatPump(gen))
+              const NumberField(
+                fieldKey: 'cop',
+                label: 'COP nominale',
+                min: 1.5,
+                max: 8,
+                hint: 'da scheda tecnica, es. 3,8',
+                help: 'Coefficiente di prestazione: quanti kWh di calore per 1 kWh elettrico. '
+                    'Se non lo sai lascia vuoto: usiamo un valore tipico per l\'anno.',
+              ),
+            const ChoiceField(
+              fieldKey: 'generatore_integrazione',
+              label: 'Secondo generatore (facoltativo)',
+              options: integrazioneOpts,
+              help: 'Es. stufa a pellet o camino usati insieme all\'impianto principale. '
+                  'Tocca di nuovo per togliere.',
+            ),
+            if (gen2 != null)
+              const NumberField(
+                fieldKey: 'quota_integrazione_pct',
+                label: 'Quota di calore del secondo generatore',
+                suffix: '%',
+                integer: true,
+                min: 5,
+                max: 80,
+                hint: 'stima, es. 30',
+              ),
             if (!isLocal)
               const ChoiceField(fieldKey: 'impianto', label: 'Impianto', options: impiantoOpts),
             const ChoiceField(fieldKey: 'terminali', label: 'Terminali di emissione', options: terminaliOpts),

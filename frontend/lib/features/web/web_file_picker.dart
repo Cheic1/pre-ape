@@ -105,3 +105,78 @@ Future<String?> _readAsDataUrl(web.File file) {
   reader.readAsDataURL(file);
   return completer.future;
 }
+
+/// Fa scegliere (o registrare, [camera]) un video e ne estrae [frames]
+/// fotogrammi JPEG distribuiti sulla durata, lato browser: al server arrivano
+/// solo le immagini, mai il video.
+/// `null` se l'utente annulla, lista vuota se il video non si legge.
+Future<List<String>?> pickVideoFrames({int frames = 4, bool camera = false}) async {
+  final completer = Completer<web.File?>();
+  final input = web.document.createElement('input') as web.HTMLInputElement;
+  input.type = 'file';
+  input.accept = 'video/*';
+  if (camera) input.setAttribute('capture', 'environment');
+  input.style.display = 'none';
+  input.onChange.listen((_) {
+    final files = input.files;
+    if (!completer.isCompleted) {
+      completer.complete(files == null || files.length == 0 ? null : files.item(0));
+    }
+    input.remove();
+  });
+  // «Annulla» nella finestra di scelta: nessun errore, si torna alla scheda
+  input.addEventListener(
+      'cancel',
+      ((web.Event _) {
+        if (!completer.isCompleted) completer.complete(null);
+        input.remove();
+      }).toJS);
+  web.document.body?.appendChild(input);
+  input.click();
+  final file = await completer.future;
+  if (file == null) return null;
+  return await _extractFrames(file, frames) ?? const <String>[];
+}
+
+Future<List<String>?> _extractFrames(web.File file, int frames) async {
+  final url = web.URL.createObjectURL(file);
+  final video = web.document.createElement('video') as web.HTMLVideoElement;
+  video.muted = true;
+  video.preload = 'auto';
+  video.src = url;
+  try {
+    await _once(video, 'loadeddata').timeout(const Duration(seconds: 20));
+    final duration = video.duration;
+    if (duration.isNaN || duration <= 0) return null;
+    final scale = 1024 / (video.videoWidth > video.videoHeight ? video.videoWidth : video.videoHeight);
+    final w = (video.videoWidth * (scale < 1 ? scale : 1)).round();
+    final h = (video.videoHeight * (scale < 1 ? scale : 1)).round();
+    final canvas = web.document.createElement('canvas') as web.HTMLCanvasElement
+      ..width = w
+      ..height = h;
+    final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D;
+    final out = <String>[];
+    for (var i = 0; i < frames; i++) {
+      video.currentTime = duration * (i + 0.5) / frames;
+      await _once(video, 'seeked').timeout(const Duration(seconds: 10));
+      ctx.drawImage(video, 0, 0, w.toDouble(), h.toDouble());
+      out.add(canvas.toDataURL('image/jpeg', 0.8.toJS));
+    }
+    return out;
+  } on Object {
+    return null;
+  } finally {
+    web.URL.revokeObjectURL(url);
+  }
+}
+
+Future<void> _once(web.EventTarget target, String event) {
+  final completer = Completer<void>();
+  late final JSFunction handler;
+  handler = ((web.Event _) {
+    target.removeEventListener(event, handler);
+    if (!completer.isCompleted) completer.complete();
+  }).toJS;
+  target.addEventListener(event, handler);
+  return completer.future;
+}

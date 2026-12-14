@@ -150,7 +150,7 @@ class TestPhysics:
         for i in items:
             flow = i["flusso_cassa_cumulato"]
             assert len(flow) == engine.CASHFLOW_YEARS + 1 and flow[0] == -i["investimento_eur"]
-            assert i["investimento_netto_eur"] == round(i["investimento_eur"] - i["incentivo_eur"], -2)
+            assert i["investimento_netto_eur"] == i["investimento_eur"] - i["incentivo_eur"]
             if i["incentivo_eur"] > 0 and i["tempo_ritorno_netto_anni"] is not None:
                 assert i["tempo_ritorno_netto_anni"] < i["tempo_ritorno_anni"]
                 assert i["incentivo_tipo"]
@@ -225,3 +225,20 @@ class TestEnergyApi:
                     json={"square_meters": 70, "building": {"comune": "Firenze"}})
         rows = client.get(f"{API}/surveys", headers=headers).json()
         assert rows[0]["comune"] == "Firenze"
+
+
+def test_pv_values_household_use_and_export():
+    """Il FV vale anche per gli altri usi di casa e l'immissione in rete:
+    il rientro dell'intervento FV non deve superare i 20 anni (era 80+)."""
+    r = compute(BuildingInputs(comune="Milano", provincia="MI", tipologia="villetta",
+                                anno_costruzione=1980, generatore="caldaia_condensazione",
+                                combustibile="metano"), square_meters=120, avg_height=2.7)
+    pv = next((i for i in r["interventi"] if i["codice"] == "fotovoltaico"), None)
+    assert pv is not None
+    assert pv["risparmio_annuo_eur"] > 300
+    assert pv["tempo_ritorno_anni"] is not None and pv["tempo_ritorno_anni"] < 20
+    with_pv = compute(BuildingInputs(comune="Milano", provincia="MI", fotovoltaico_kwp=4),
+                       square_meters=80, avg_height=2.7)
+    f = with_pv["fotovoltaico"]
+    assert f["immessa_kwh"] > 0 and f["valore_eur"] > 0
+    assert f["autoconsumo_kwh"] + f["altri_usi_kwh"] + f["immessa_kwh"] == pytest.approx(f["produzione_kwh"], abs=2)

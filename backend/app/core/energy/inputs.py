@@ -27,7 +27,9 @@ Generatore = Literal[
     "pompa_calore_geotermica", "split_aria_aria", "caldaia_biomassa",
     "stufa_pellet", "stufa_legna", "teleriscaldamento", "radiatori_elettrici",
 ]
-Combustibile = Literal["metano", "gpl", "gasolio"]
+Combustibile = Literal["metano", "gpl", "gasolio", "pellet", "legna"]
+IntegrazioneGen = Literal["stufa_legna", "stufa_pellet", "split_aria_aria", "radiatori_elettrici",
+                          "caldaia_tradizionale", "caldaia_condensazione", "pompa_calore_aria_acqua"]
 Impianto = Literal["autonomo", "centralizzato"]
 Terminali = Literal["radiatori", "pavimento", "ventilconvettori", "split", "stufa"]
 Regolazione = Literal["nessuna", "termostato_ambiente", "valvole_termostatiche", "climatica_valvole"]
@@ -48,7 +50,7 @@ class BuildingInputs(BaseModel):
 
     # Edificio
     tipologia: Optional[Tipologia] = None
-    anno_costruzione: Optional[int] = Field(default=None, ge=1800, le=2100)
+    anno_costruzione: Optional[int] = Field(default=None, ge=1800, le=2030)
     piano: Optional[Piano] = None
     numero_piani: Optional[int] = Field(default=None, ge=1, le=6)
     lati_esposti: Optional[int] = Field(default=None, ge=1, le=4)
@@ -70,6 +72,12 @@ class BuildingInputs(BaseModel):
     # Impianti
     generatore: Optional[Generatore] = None
     combustibile: Optional[Combustibile] = None
+    # COP nominale della pompa di calore (targa, es. A7/W35)
+    cop: Optional[float] = Field(default=None, ge=1.5, le=8)
+    # Generatore di integrazione (es. stufa a pellet accanto alla pompa di calore)
+    # e quota del calore che copre (%)
+    generatore_integrazione: Optional[IntegrazioneGen] = None
+    quota_integrazione_pct: Optional[int] = Field(default=None, ge=5, le=80)
     anno_generatore: Optional[int] = Field(default=None, ge=1950, le=2100)
     potenza_kw: Optional[float] = Field(default=None, ge=0, le=2000)
     impianto: Optional[Impianto] = None

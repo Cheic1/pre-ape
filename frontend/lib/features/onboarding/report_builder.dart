@@ -5,8 +5,10 @@
 library;
 
 import 'package:pre_ape/features/onboarding/energy_options.dart';
+import 'package:pre_ape/features/onboarding/glossary.dart';
 import 'package:pre_ape/features/onboarding/survey_provider.dart';
 import 'package:pre_ape/features/onboarding/web_media.dart';
+import 'package:pre_ape/models/account.dart';
 import 'package:pre_ape/models/energy.dart';
 import 'package:pre_ape/models/survey.dart';
 
@@ -45,8 +47,41 @@ const _classColors = {
 String _row(String label, Object? value, {bool assumed = false}) =>
     '<tr><td>${_esc(label)}</td><td>${_esc(value)}${assumed ? ' <span class="est">stimato</span>' : ''}</td></tr>';
 
+/// Intestazione con logo e dati dello studio (vuota se il profilo è vuoto).
+String _studioHeader(StudioProfile? p) {
+  if (p == null || p.isEmpty) return '';
+  final logo = p.logo != null && isImageDataUrl(p.logo!)
+      ? '<img class="logo" src="${_esc(p.logo)}" alt="Logo dello studio">'
+      : '';
+  final lines = [
+    if (p.studioNome != null) '<b>${_esc(p.studioNome)}</b>',
+    if (p.tecnico != null) _esc(p.tecnico),
+    if (p.albo != null) _esc(p.albo),
+    if (p.indirizzo != null) _esc(p.indirizzo),
+    [
+      if (p.telefono != null) 'Tel. ${_esc(p.telefono)}',
+      if (p.email != null) _esc(p.email),
+    ].join(' · '),
+    if (p.piva != null) 'P.IVA ${_esc(p.piva)}',
+  ].where((l) => l.isNotEmpty).join('<br>');
+  return '<div class="studio">$logo<div>$lines</div></div>';
+}
+
+String _signature(StudioProfile? p) {
+  final who = p?.tecnico ?? p?.studioNome;
+  return '''
+  <div class="sign">
+    <div>Data ____________________</div>
+    <div>Il tecnico${who == null ? '' : '<br>${_esc(who)}'}<br><br>____________________</div>
+  </div>''';
+}
+
 /// [cened]: scheda CENED dei dati salvati (opzionale, sezione omessa se null).
-String buildReportHtml(SurveyData s, {CenedSheet? cened}) {
+/// [studio]: intestazione dello studio (logo, contatti) in testa al report.
+/// [forClient]: versione da consegnare al cliente: niente scheda CENED, note
+/// interne e dettagli di calcolo, con spazio per la firma del tecnico.
+String buildReportHtml(SurveyData s,
+    {CenedSheet? cened, StudioProfile? studio, bool forClient = false}) {
   final now = DateTime.now();
   final date =
       '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
@@ -83,6 +118,12 @@ String buildReportHtml(SurveyData s, {CenedSheet? cened}) {
   ].join('\n');
 
   final isFlat = b['tipologia'] == null || b['tipologia'] == 'appartamento';
+  // Appartamento: copertura solo all'ultimo piano, pavimento solo al piano
+  // terra (come nel calcolo); negli altri casi le righe sarebbero fuorvianti.
+  final piano = b['piano'];
+  final hasRoof = !isFlat || piano == null || piano == 'ultimo' || piano == 'unico';
+  final hasFloor = !isFlat || piano == null || piano == 'terra' || piano == 'unico';
+  final pv = (b['fotovoltaico_kwp'] as num?) ?? 0;
 
   return '''<!DOCTYPE html>
 <html lang="it">
@@ -133,6 +174,12 @@ String buildReportHtml(SurveyData s, {CenedSheet? cened}) {
   .missing td:last-child { color: #b54708; font-style: italic; }
   .field { display: block; font-size: 10px; color: #98a2b3;
            font-family: ui-monospace, monospace; }
+  .studio { display: flex; gap: 16px; align-items: center; font-size: 13px;
+            color: #344054; border-bottom: 2px solid #e2e5ea; padding-bottom: 16px;
+            margin-bottom: 20px; line-height: 1.45; }
+  .studio .logo { max-width: 140px; max-height: 80px; object-fit: contain; }
+  .sign { display: flex; justify-content: space-between; gap: 24px; margin-top: 36px;
+          font-size: 13px; color: #344054; }
   .footer { margin-top: 28px; font-size: 12px; color: #98a2b3;
             border-top: 1px solid #e2e5ea; padding-top: 12px; }
   @media print { body { background: #fff; padding: 0; }
@@ -141,10 +188,11 @@ String buildReportHtml(SurveyData s, {CenedSheet? cened}) {
 </head>
 <body>
 <div class="card">
-  <h1>Pre-APE – Valutazione energetica preliminare</h1>
+  ${_studioHeader(studio)}
+  <h1>${forClient ? 'Valutazione energetica preliminare' : 'Pre-APE – Valutazione energetica preliminare'}</h1>
   <div class="sub">Sopralluogo del $date${s.title != null && s.title!.isNotEmpty ? ' · ${_esc(s.title)}' : ''}</div>
 
-  ${r == null ? '<p>Stima non disponibile.</p>' : _summary(r)}
+  ${r == null ? '<p>Stima non disponibile.</p>' : forClient ? _clientSummary(r) : _summary(r)}
 
   <h2>Pratica</h2>
   <table class="kv">
@@ -175,15 +223,15 @@ String buildReportHtml(SurveyData s, {CenedSheet? cened}) {
     ${opt('muratura', 'Muratura')}
     ${opt('spessore_muri', 'Spessore muri')}
     ${opt('isolamento_pareti_cm', 'Isolamento pareti')}
-    ${b['copertura'] != null ? opt('copertura', 'Copertura') : ''}
-    ${b['isolamento_copertura_cm'] != null ? opt('isolamento_copertura_cm', 'Isolamento copertura') : ''}
-    ${b['pavimento'] != null ? opt('pavimento', 'Pavimento verso') : ''}
-    ${b['isolamento_pavimento_cm'] != null ? opt('isolamento_pavimento_cm', 'Isolamento pavimento') : ''}
+    ${b['copertura'] != null && hasRoof ? opt('copertura', 'Copertura') : ''}
+    ${b['isolamento_copertura_cm'] != null && hasRoof ? opt('isolamento_copertura_cm', 'Isolamento copertura') : ''}
+    ${b['pavimento'] != null && hasFloor ? opt('pavimento', 'Pavimento verso') : ''}
+    ${b['isolamento_pavimento_cm'] != null && hasFloor ? opt('isolamento_pavimento_cm', 'Isolamento pavimento') : ''}
     ${opt('telaio', 'Telaio')}
     ${opt('vetro', 'Vetro')}
     ${numRow('superficie_finestrata', 'Superficie finestrata', 'm²')}
   </table>
-  ${r == null ? '' : _envelope(r)}
+  ${r == null || forClient ? '' : _envelope(r)}
 
   <h2>Impianti</h2>
   <table class="kv">
@@ -198,14 +246,15 @@ String buildReportHtml(SurveyData s, {CenedSheet? cened}) {
     ${_row('Solare termico', b['solare_termico'] == true ? 'Sì' : 'No')}
     ${opt('raffrescamento', 'Raffrescamento')}
     ${opt('vmc', 'Ventilazione')}
-    ${_row('Fotovoltaico', b['fotovoltaico_kwp'] == null ? 'No' : '${_n(b['fotovoltaico_kwp'], 1)} kWp')}
-    ${r == null ? '' : _row('Rendimento globale riscaldamento', _n(r.impianto['eta_h_globale'], 2))}
+    ${_row('Fotovoltaico', pv <= 0 ? 'No' : '${_n(pv, 1)} kWp')}
+    ${r == null || forClient ? '' : _row('Rendimento globale riscaldamento', _n(r.impianto['eta_h_globale'], 2))}
   </table>
 
   ${r == null ? '' : _consumption(r)}
-  ${r == null ? '' : _improvements(r)}
-  ${r == null || r.assunzioni.isEmpty ? '' : _assumptions(r)}
-  ${cened == null ? '' : _cened(cened)}
+  ${r == null ? '' : _improvements(r, forClient: forClient, condominio: b['tipologia'] == 'appartamento' || b['impianto'] == 'centralizzato')}
+  ${r == null || r.assunzioni.isEmpty ? '' : forClient ? _assumedNote : _assumptions(r)}
+  ${forClient ? '' : _glossaryHtml()}
+  ${cened == null || forClient ? '' : _cened(cened)}
 
   <h2>Rilievo fotografico</h2>
   ${photoSections.isEmpty ? '<p>Nessuna foto inserita.</p>' : '<div class="photos">\n$photoSections\n</div>'}
@@ -213,12 +262,11 @@ String buildReportHtml(SurveyData s, {CenedSheet? cened}) {
   <h2>Foto aggiuntive</h2>
   ${additionalValid.isEmpty ? '<p>Nessuna foto aggiuntiva.</p>' : '<div class="photos">\n$additionalSections\n</div>'}
 
-  <h2>Note del tecnico</h2>
-  <p class="notes">${_esc(s.notes)}</p>
+  ${forClient ? _signature(studio) : _notes(s.notes)}
 
   <div class="footer">
     ${_esc(r?.metodo ?? '')}<br>
-    Documento generato da Pre-APE – stima preliminare ai fini del sopralluogo.
+    ${forClient && studio?.studioNome != null ? 'Documento predisposto da ${_esc(studio!.studioNome)} con Pre-APE' : 'Documento generato da Pre-APE'} – stima preliminare ai fini del sopralluogo.
     Non sostituisce l'attestato di prestazione energetica (APE) ai sensi del
     D.Lgs. 192/2005 e del DM 26/06/2015, che va redatto da un soggetto
     certificatore abilitato con software conforme alle UNI/TS 11300.
@@ -294,15 +342,16 @@ String _consumption(EnergyResult r) => '''
   </table>
   <p class="note">Uso convenzionale (20 °C, periodo di riscaldamento di legge) e prezzi medi indicativi: i consumi reali dipendono dalle abitudini.</p>''';
 
-String _improvements(EnergyResult r) {
+String _improvements(EnergyResult r, {bool forClient = false, bool condominio = true}) {
   if (r.interventi.isEmpty) return '';
+  if (forClient) return _clientImprovements(r, condominio: condominio);
   return '''
   <h2>Interventi migliorativi raccomandati</h2>
   <table>
-    <tr><th>Intervento</th><th class="num">Classe</th><th class="num">−EP</th><th class="num">Risparmio/anno</th><th class="num">Costo indicativo</th><th class="num">Incentivo</th><th class="num">Rientro</th><th class="num">Rientro con incentivo</th></tr>
-    ${r.interventi.map((i) => '<tr${i.isGlobal ? ' style="font-weight:700"' : ''}><td>${_esc(i.intervento)}</td><td class="num"><span class="badge" style="background:${_classColors[i.classe] ?? '#667085'}">${_esc(i.classe)}</span></td><td class="num">${_n(i.riduzioneEpPct)}%</td><td class="num">${_eur(i.risparmioAnnuoEur)}</td><td class="num">${_eur(i.investimentoEur)}</td><td class="num">${i.hasIncentive ? _eur(i.incentivoEur) : '—'}</td><td class="num">${i.tempoRitornoAnni == null ? '—' : '${_n(i.tempoRitornoAnni)} anni'}</td><td class="num">${i.tempoRitornoNettoAnni == null ? (i.hasIncentive ? '&gt; 15 anni' : '—') : '${_n(i.tempoRitornoNettoAnni, 1)} anni'}</td></tr>').join('\n    ')}
+    <tr><th>Intervento</th><th class="num">Classe dopo</th><th class="num">Riduzione consumi</th><th class="num">Risparmio/anno</th><th class="num">Costo indicativo</th><th class="num">Incentivo</th><th class="num">Rientro</th><th class="num">Rientro con incentivo</th></tr>
+    ${r.interventi.map((i) => '<tr${i.isGlobal ? ' style="font-weight:700"' : ''}><td>${_esc(i.intervento)}</td><td class="num"><span class="badge" style="background:${_classColors[i.classe] ?? '#667085'}">${_esc(i.classe)}</span></td><td class="num">${_n(i.riduzioneEpPct)}%</td><td class="num">${_eur(i.risparmioAnnuoEur)}</td><td class="num">${_eur(i.investimentoEur)}</td><td class="num">${_clientIncentive(i)}</td><td class="num">${i.tempoRitornoAnni == null ? '—' : '${_n(i.tempoRitornoAnni)} anni'}</td><td class="num">${i.tempoRitornoNettoAnni == null ? (i.hasIncentive ? '&gt; 15 anni' : '—') : '${_n(i.tempoRitornoNettoAnni, 1)} anni'}</td></tr>').join('\n    ')}
   </table>
-  <p class="note">Costi parametrici indicativi (IVA inclusa), da verificare con preventivi. «Rientro» è al lordo degli incentivi; «Rientro con incentivo» somma al risparmio le rate annuali della detrazione.${r.noteIncentivi == null ? '' : ' ${_esc(r.noteIncentivi!)}'}</p>''';
+  <p class="note">Costi parametrici indicativi (IVA inclusa), da verificare con preventivi. «Rientro» è al lordo degli incentivi; «Rientro con incentivo» somma al risparmio le rate annuali dell'incentivo (detrazione in 10 anni o Conto Termico).${r.noteIncentivi == null ? '' : ' ${_esc(r.noteIncentivi!)}'}</p>''';
 }
 
 String _money(num v) => '€ ${v.toStringAsFixed(2).replaceAll('.', ',')}';
@@ -365,4 +414,75 @@ String _assumptions(EnergyResult r) => '''
   <h2>Dati non rilevati (valori tipici usati)</h2>
   <table class="kv">
     ${r.assunzioni.map((a) => _row(a.descrizione, a.valore)).join('\n    ')}
+  </table>''';
+
+const _assumedNote = '<p class="note">Alcuni dati non rilevati durante il '
+    'sopralluogo sono stati stimati con valori tipici per l\'epoca e la '
+    'tipologia dell\'edificio.</p>';
+
+String _notes(String? notes) => '''
+  <h2>Note del tecnico</h2>
+  <p class="notes">${_esc(notes)}</p>''';
+
+/// Riepilogo per il cliente: classe, spesa e CO₂ in parole semplici, senza
+/// le sigle tecniche (EPgl,nren, rapporto con l'edificio di riferimento…).
+String _clientSummary(EnergyResult r) {
+  final color = _classColors[r.classe] ?? '#667085';
+  final scale = [
+    for (final c in _classColors.entries)
+      '<div class="${c.key == r.classe ? 'on' : ''}" style="background:${c.value};'
+          'width:${35 + 6.5 * _classColors.keys.toList().indexOf(c.key)}%">${c.key}</div>',
+  ].join();
+  return '''
+  <div class="grid">
+    <div>
+      <div style="color:#667085;font-size:13px">Classe energetica stimata</div>
+      <div class="big" style="color:$color">${_esc(r.classe)}</div>
+      <p class="note">Su una scala da A4 (la migliore) a G (la peggiore). È una
+      stima preliminare fatta durante il sopralluogo: la classe ufficiale è
+      quella dell'attestato (APE).</p>
+    </div>
+    <div class="scale">$scale</div>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><b>${_eur(r.costoAnnuoEur)}</b><span>spesa stimata all'anno per riscaldamento, acqua calda e impianti</span></div>
+    <div class="kpi"><b>${_n(r.co2KgAnno / 1000, 1)} t</b><span>di CO₂ emesse all'anno</span></div>
+  </div>''';
+}
+
+String _clientPayback(Improvement i) {
+  final saving = i.risparmioAnnuoEur;
+  double? years = i.hasIncentive ? i.tempoRitornoNettoAnni : i.tempoRitornoAnni;
+  if (years == null && saving > 50) {
+    // il motore calcola il rientro netto solo entro 15 anni: oltre lo stimiamo qui
+    final cost = i.investimentoEur - (i.hasIncentive ? i.incentivoEur : 0);
+    years = cost <= 0 ? 0.0 : cost / saving;
+  }
+  if (years == null) return 'non si ripaga col solo risparmio';
+  if (years > 25) return 'oltre 25 anni: conviene solo insieme ad altri lavori';
+  if (years > 15) return 'circa ${_n(years)} anni (lungo)';
+  return 'circa ${_n(years)} anni';
+}
+
+String _clientIncentive(Improvement i) {
+  if (!i.hasIncentive) return '—';
+  final tipo = i.incentivoTipo;
+  return tipo == null ? _eur(i.incentivoEur) : '${_eur(i.incentivoEur)}<br><span class="note">${_esc(tipo)}</span>';
+}
+
+String _clientImprovements(EnergyResult r, {bool condominio = true}) => '''
+  <h2>Interventi che migliorerebbero la casa</h2>
+  <table>
+    <tr><th>Intervento</th><th class="num">Classe dopo l'intervento</th><th class="num">Risparmio all'anno</th><th class="num">Costo indicativo</th><th class="num">Incentivo</th><th class="num">Si ripaga in</th></tr>
+    ${r.interventi.map((i) => '<tr${i.isGlobal ? ' style="font-weight:700"' : ''}><td>${_esc(i.intervento)}</td><td class="num"><span class="badge" style="background:${_classColors[i.classe] ?? '#667085'}">${_esc(i.classe)}</span></td><td class="num">${_eur(i.risparmioAnnuoEur)}</td><td class="num">${_eur(i.investimentoEur)}</td><td class="num">${_clientIncentive(i)}</td><td class="num">${_clientPayback(i)}</td></tr>').join('\n    ')}
+  </table>
+  <p class="note">Costi indicativi IVA inclusa, da confermare con preventivi. «Si ripaga
+  in» tiene conto del risparmio in bolletta e, dove c'è, dell'incentivo (detrazione
+  fiscale in 10 rate oppure Conto Termico).${condominio ? ' Gli interventi sulle parti comuni (cappotto, facciata, copertura di un condominio) richiedono la delibera dell\'assemblea.' : ''}
+  L'incentivo dipende dalla situazione fiscale di chi paga e dalle regole in vigore.</p>''';
+
+String _glossaryHtml() => '''
+  <h2>Legenda delle sigle</h2>
+  <table class="kv">
+    ${glossary.map((g) => '<tr><td>${_esc(g.$1)}</td><td style="text-align:left;font-weight:400">${_esc(g.$2)}</td></tr>').join('\n    ')}
   </table>''';

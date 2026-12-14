@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pre_ape/core/constants/app_colors.dart';
 import 'package:pre_ape/core/constants/app_text_styles.dart';
 import 'package:pre_ape/core/constants/app_spacing.dart';
+import 'package:pre_ape/features/onboarding/photo_ai_card.dart';
 import 'package:pre_ape/features/onboarding/survey_provider.dart';
 import 'package:pre_ape/features/onboarding/wizard_widgets.dart';
 import 'package:pre_ape/features/onboarding/web_media.dart';
@@ -44,6 +45,9 @@ class Step5Photos extends ConsumerWidget {
             );
           }).toList(),
         ),
+
+        const SizedBox(height: AppSpacing.xl),
+        const PhotoAiCard(),
 
         const SizedBox(height: AppSpacing.xxl),
 

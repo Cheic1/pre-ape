@@ -52,6 +52,7 @@ F_P = {  # vettore: (f_P,nren, f_P,ren)
 CO2 = {"metano": 0.1969, "gpl": 0.2253, "gasolio": 0.2642, "elettricita": 0.4332,
        "biomassa": 0.0, "teleriscaldamento": 0.25}
 # Prezzi medi indicativi al consumatore (€/kWh di energia fornita)
+CATASTO_TO_NET = 0.85
 PRICE = {"metano": 0.12, "gpl": 0.15, "gasolio": 0.155, "elettricita": 0.27,
          "biomassa": 0.08, "teleriscaldamento": 0.13}
 # kWh per unità commerciale (per mostrare i consumi come in bolletta)
@@ -76,6 +77,13 @@ ORIENT_SUMMER = {"sud": 1.0, "est_ovest": 1.2, "nord": 0.75, "misto": 1.0}
 # Fabbisogno ideale di raffrescamento di un alloggio tipo, kWh/(m² anno)
 COOLING_BASE = {"A": 32, "B": 28, "C": 24, "D": 18, "E": 12, "F": 6}
 PV_YIELD = {"A": 1450, "B": 1420, "C": 1380, "D": 1320, "E": 1220, "F": 1150}
+# Valore economico della produzione FV non usata dagli impianti dell'edificio:
+# una parte copre gli altri consumi elettrici di casa (elettrodomestici, luci:
+# non sono nel bilancio EP) al prezzo dell'elettricità, il resto è immesso in
+# rete e valorizzato col ritiro dedicato. Valori indicativi.
+PV_HOUSEHOLD_SHARE = 0.30
+PV_HOUSEHOLD_MAX_KWH = 1500.0
+PRICE_PV_EXPORT = 0.10
 PV_WINTER_SHARE = {"A": 0.25, "B": 0.27, "C": 0.30, "D": 0.33, "E": 0.36, "F": 0.38}
 SOLAR_THERMAL_SHARE = {"A": 0.65, "B": 0.62, "C": 0.58, "D": 0.55, "E": 0.50, "F": 0.45}
 PDC_ZONE_ADJ = {"A": 0.3, "B": 0.3, "C": 0.2, "D": 0.0, "E": -0.2, "F": -0.5}
@@ -131,8 +139,17 @@ COST_PV_KWP, COST_SOLAR_THERMAL, COST_CONDENSING = 1700.0, 4000.0, 3500.0
 # alimentate solo a combustibili fossili non sono più agevolate.
 INCENTIVE_YEARS = 10
 INCENTIVE_RATE_MAIN, INCENTIVE_RATE_OTHER = 0.50, 0.36
-INCENTIVE_EXCLUDED = {"condensazione"}
-INCENTIVE_LABEL = "Detrazione fiscale in 10 anni (Ecobonus/Bonus casa)"
+INCENTIVE_EXCLUDED = {"condensazione"}  # caldaie a combustibili fossili: escluse dal 2025
+INCENTIVE_LABEL = "Detrazione fiscale in 10 anni (Ecobonus)"
+INCENTIVE_LABEL_CASA = "Detrazione fiscale in 10 anni (Bonus casa)"
+# Conto Termico 3.0 (GSE) per le pompe di calore dei privati: fino al 65% della
+# spesa, in un'unica rata fino a 15.000 € di incentivo, altrimenti in 5 rate.
+CT_RATE = 0.65
+CT_SINGLE_MAX = 15000.0
+CT_YEARS = 5
+CT_LABEL = "Conto Termico 3.0 (GSE), indicativo"
+INCENTIVE_CASA = {"fotovoltaico"}
+INCENTIVE_CT = {"pompa_calore"}
 CASHFLOW_YEARS = 15
 
 # Legacy values written by the first MVP wizard (flat survey columns).
@@ -187,6 +204,10 @@ class Resolved:
     raffrescamento: str
     pv_kwp: float
     vmc: str
+    cop: Optional[float] = None
+    gen2: Optional[str] = None
+    share2: float = 0.0
+    avvisi: List[str] = field(default_factory=list)
     assunzioni: List[dict] = field(default_factory=list)
 
 
@@ -213,16 +234,32 @@ def resolve_inputs(
     latitude: Optional[float] = None,
     longitude: Optional[float] = None,
     legacy: Optional[dict] = None,
+    catasto_mq: Optional[float] = None,
 ) -> Resolved:
     legacy = legacy or {}
     notes: List[dict] = []
+    warnings: List[str] = []
 
     def assume(key: str, label: str, value, shown=None):
         notes.append({"campo": key, "descrizione": label, "valore": shown if shown is not None else value})
         return value
 
-    af = square_meters if square_meters and square_meters > 0 else assume(
-        "square_meters", "Superficie utile", 80.0, "80 m²")
+    if square_meters and square_meters > 0:
+        af = square_meters
+    elif catasto_mq and catasto_mq > 0:
+        # la superficie catastale (DPR 138/98) comprende muri e quote di
+        # pertinenze: la superficie utile netta è circa l'85%
+        net = round(catasto_mq * CATASTO_TO_NET, 1)
+        af = assume("square_meters", "Superficie utile", net,
+                    f"{net:g} m² (85% della superficie catastale di {catasto_mq:g} m²)")
+    else:
+        af = assume("square_meters", "Superficie utile", 80.0, "80 m²")
+    if square_meters is not None and square_meters <= 0:
+        warnings.append(f"Superficie utile 0 m²: dato non valido, la stima usa {af:g} m² "
+                        "(vedi assunzioni). Inserisci la superficie misurata.")
+    if af > 1000:
+        warnings.append(f"Superficie utile {af:g} m²: insolita per un'unità residenziale, "
+                        "verifica il dato (la stima vale per singole unità o piccoli edifici).")
     height = avg_height if avg_height and avg_height > 0 else assume(
         "avg_height", "Altezza netta interpiano", 2.7, "2,70 m")
 
@@ -235,9 +272,21 @@ def resolve_inputs(
     if b.gradi_giorno:
         gg = b.gradi_giorno
         zone = b.zona_climatica or climate.zone_for_gg(gg)
+        if com is not None and zone == com.zona and com.gradi_giorno \
+                and abs(gg - com.gradi_giorno) / com.gradi_giorno > 0.10:
+            warnings.append(
+                f"Gradi giorno {gg} inseriti a mano, ma per {com.nome} il DPR 412/93 indica "
+                f"{com.gradi_giorno} GG: la stima usa {gg}, verifica il dato.")
+        if com is not None and zone != com.zona:
+            warnings.append(
+                f"Zona climatica {zone} (da gradi giorno/zona inseriti a mano), ma {com.nome} è "
+                f"in zona {com.zona} ({com.gradi_giorno} GG, DPR 412/93): verifica il dato.")
     elif com is not None:
         gg, zone = com.gradi_giorno, com.zona
         if b.zona_climatica and b.zona_climatica != zone:
+            warnings.append(
+                f"Zona climatica {b.zona_climatica} scelta a mano, ma {com.nome} è in zona {zone} "
+                f"({com.gradi_giorno} GG, DPR 412/93): la stima usa la zona {b.zona_climatica}.")
             zone = b.zona_climatica
             gg = climate.ZONE_DEFAULT_GG[zone]
     elif b.zona_climatica:
@@ -299,8 +348,35 @@ def resolve_inputs(
     if not generatore:
         generatore = assume("generatore", "Generatore di calore", "caldaia_tradizionale", "caldaia tradizionale")
     combustibile = b.combustibile or "metano"
-    if generatore in BOILERS and b.combustibile is None:
+    if generatore in BOILERS and combustibile in ("pellet", "legna"):
+        warnings.append("Caldaia con combustibile legna/pellet: considerata caldaia a biomassa.")
+        generatore = "caldaia_biomassa"
+    elif generatore in BOILERS and b.combustibile is None:
         assume("combustibile", "Combustibile", "metano")
+    elif generatore not in BOILERS and b.combustibile in ("metano", "gpl", "gasolio") \
+            and generatore != "caldaia_biomassa":
+        warnings.append(f"Combustibile {b.combustibile} ignorato: vale solo per le caldaie "
+                        f"(il generatore indicato è {generatore.replace('_', ' ')}).")
+    if b.generatore_integrazione and b.generatore_integrazione == generatore:
+        warnings.append("Secondo generatore uguale a quello principale: ignorato.")
+    if generatore in HEAT_PUMPS and not b.cop:
+        assume("cop", "COP della pompa di calore", "tipico per tipo e anno",
+               "valore tipico per tipo e anno (inserisci il COP di targa)")
+    biomassa = {"caldaia_biomassa", "stufa_pellet", "stufa_legna"}
+    if generatore in biomassa or b.generatore_integrazione in biomassa:
+        warnings.append("Biomassa: per legge conta quasi come rinnovabile (fattore di energia "
+                        "primaria non rinnovabile 0,2), quindi la classe migliora molto anche "
+                        "se l'involucro disperde. Guarda anche la qualità dell'involucro.")
+    if generatore == "caldaia_biomassa" and b.combustibile in ("metano", "gpl", "gasolio"):
+        warnings.append(f"Combustibile {b.combustibile} ignorato: la caldaia a biomassa usa "
+                        "pellet, legna o cippato.")
+    if b.cop and generatore not in HEAT_PUMPS:
+        warnings.append(f"COP {b.cop:g} ignorato: vale solo per le pompe di calore "
+                        f"(il generatore indicato è {generatore.replace('_', ' ')}).")
+    if b.quota_integrazione_pct and not b.generatore_integrazione:
+        warnings.append("Quota del secondo generatore ignorata: manca il tipo di secondo generatore.")
+    if generatore not in BOILERS:
+        combustibile = "metano"  # non usato: il vettore dipende dal generatore
     anno_gen = b.anno_generatore or legacy.get("generator_year") or assume(
         "anno_generatore", "Anno installazione generatore", max(anno, 2005))
     impianto = b.impianto or ("autonomo")
@@ -327,6 +403,11 @@ def resolve_inputs(
         solare_termico=bool(b.solare_termico), raffrescamento=raffrescamento,
         pv_kwp=float(b.fotovoltaico_kwp or 0.0), vmc=b.vmc or "nessuna",
         assunzioni=notes,
+        cop=b.cop if generatore in HEAT_PUMPS else None,
+        gen2=b.generatore_integrazione if b.generatore_integrazione != generatore else None,
+        share2=((b.quota_integrazione_pct or 30) / 100.0)
+        if b.generatore_integrazione and b.generatore_integrazione != generatore else 0.0,
+        avvisi=warnings,
     )
 
 
@@ -533,6 +614,10 @@ def generation_efficiency(r: Resolved) -> float:
         return 0.80 if y < 1990 else 0.86 if y < 2005 else 0.90
     if g == "caldaia_condensazione":
         return (1.02 if t == "pavimento" else 0.97) - (0.02 if y < 2010 else 0.0)
+    if g in HEAT_PUMPS and r.cop:
+        # COP di targa (condizioni nominali) → stagionale: -15% e correzione di zona
+        adj = PDC_ZONE_ADJ[r.zone] if g != "pompa_calore_geotermica" else 0.0
+        return max(r.cop * 0.85 + adj, 1.5)
     if g == "pompa_calore_aria_acqua":
         base = {"pavimento": 3.6, "ventilconvettori": 3.2}.get(t, 2.7)
         return max(base + PDC_ZONE_ADJ[r.zone] - (0.4 if y < 2010 else 0.0), 1.5)
@@ -642,8 +727,18 @@ def _evaluate(r: Resolved) -> dict:
         delivered[carrier] = delivered.get(carrier, 0.0) + kwh
 
     q_h_out = q_h_nd / eta_u
-    e_h = q_h_out / eta_gn
-    ren_ambient = q_h_out - e_h if r.generatore in HEAT_PUMPS else 0.0
+    q_main = q_h_out * (1.0 - r.share2)
+    e_h = q_main / eta_gn
+    ren_ambient = q_main - e_h if r.generatore in HEAT_PUMPS else 0.0
+    if r.gen2:
+        # generatore di integrazione: copre share2 del calore con il suo rendimento
+        r2 = replace(r, generatore=r.gen2, cop=None, gen2=None, share2=0.0,
+                     combustibile=r.combustibile if r.gen2 in BOILERS else "metano")
+        q2 = q_h_out * r.share2
+        e2 = q2 / generation_efficiency(r2)
+        add(_heat_carrier(r2), e2)
+        if r.gen2 in HEAT_PUMPS:
+            ren_ambient += q2 - e2
     hydronic = r.terminali in ("radiatori", "pavimento", "ventilconvettori") and r.generatore not in HEAT_PUMPS
     aux_h = q_h_out * (0.015 if hydronic else 0.02 if r.generatore == "stufa_pellet" else 0.0)
     add(carrier_h, e_h)
@@ -737,6 +832,11 @@ def _evaluate(r: Resolved) -> dict:
         })
         cost += billed * PRICE[carrier]
         co2 += billed * CO2[carrier]
+    # Il resto della produzione FV: altri usi di casa + immissione in rete.
+    pv_rest = max(pv_prod - pv_used, 0.0)
+    pv_household = min(pv_rest * PV_HOUSEHOLD_SHARE, PV_HOUSEHOLD_MAX_KWH)
+    pv_export = pv_rest - pv_household
+    pv_credit = pv_household * PRICE["elettricita"] + pv_export * PRICE_PV_EXPORT
 
     return {
         "geo": geo, "env": env, "heat": heat, "ratio": ratio,
@@ -761,8 +861,13 @@ def _evaluate(r: Resolved) -> dict:
         "winter_quality": winter_quality,
         "consumption": consumption,
         "cost": cost,
+        # spesa al netto del valore della produzione FV non autoconsumata
+        # dagli impianti: è il confronto usato per i risparmi degli interventi
+        "cost_net": cost - pv_credit,
         "co2": co2,
-        "pv": {"produzione_kwh": round(pv_prod), "autoconsumo_kwh": round(pv_used)},
+        "pv": {"produzione_kwh": round(pv_prod), "autoconsumo_kwh": round(pv_used),
+               "altri_usi_kwh": round(pv_household), "immessa_kwh": round(pv_export),
+               "valore_eur": round(pv_credit)},
         "system": {
             "eta_h_u": round(eta_u, 3),
             "eta_h_gn": round(eta_gn, 2),
@@ -771,7 +876,7 @@ def _evaluate(r: Resolved) -> dict:
             "vettore_acs": carrier_w,
             "quota_solare_acs": solar_share,
         },
-        "notes": dhw_notes,
+        "notes": r.avvisi + dhw_notes,
     }
 
 
@@ -784,33 +889,47 @@ _SHORT_LABEL = {
 }
 
 
-def _economics(invest: float, incentive: float, saving_eur: float) -> dict:
+def _economics(invest: float, incentive, saving_eur: float) -> dict:
     """Costo netto, rientro con incentivo e flusso di cassa cumulato (anni 0…15).
 
     L'incentivo è una detrazione restituita in ``INCENTIVE_YEARS`` rate uguali,
     quindi il rientro netto si calcola anno per anno, non come costo/risparmio.
     Prezzi dell'energia costanti, nessuna attualizzazione.
     """
-    rate = incentive / INCENTIVE_YEARS
+    # incentive: importo (detrazione in 10 anni) o lista di (importo, anni, etichetta)
+    parts = incentive if isinstance(incentive, list) else (
+        [(incentive, INCENTIVE_YEARS, INCENTIVE_LABEL)] if incentive > 0 else [])
+    parts = [p for p in parts if p[0] > 0]
+    incentive = sum(p[0] for p in parts)
     flow = [-invest]
     payback = None
     for year in range(1, CASHFLOW_YEARS + 1):
         prev = flow[-1]
-        gain = saving_eur + (rate if year <= INCENTIVE_YEARS else 0.0)
+        gain = saving_eur + sum(a / n for a, n, _ in parts if year <= n)
         flow.append(prev + gain)
         if payback is None and flow[-1] >= 0 and gain > 0:
             payback = round(year - 1 + (-prev / gain), 1)
     return {
         "incentivo_eur": int(round(incentive, -1)),
-        "incentivo_tipo": INCENTIVE_LABEL if incentive > 0 else None,
-        "investimento_netto_eur": int(round(invest - incentive, -2)),
+        "incentivo_tipo": " + ".join(dict.fromkeys(lbl for _, _, lbl in parts)) or None,
+        # stessi arrotondamenti delle colonne mostrate: netto = investimento − incentivo
+        "investimento_netto_eur": int(round(invest, -2)) - int(round(incentive, -1)),
         "tempo_ritorno_netto_anni": payback if saving_eur > 50 else None,
         "flusso_cassa_cumulato": [round(v) for v in flow],
     }
 
 
-def _incentive(code: str, invest: float, rate: float) -> float:
-    return 0.0 if code in INCENTIVE_EXCLUDED else invest * rate
+def _incentive(code: str, invest: float, rate: float) -> list:
+    """Incentivo dell'intervento come lista di (importo, anni di rimborso, etichetta)."""
+    if code in INCENTIVE_EXCLUDED:
+        return []
+    if code in INCENTIVE_CT:
+        amount = invest * CT_RATE
+        if amount <= CT_SINGLE_MAX:
+            return [(amount, 1, CT_LABEL + ", rata unica")]
+        return [(amount, CT_YEARS, CT_LABEL + f", in {CT_YEARS} rate annuali")]
+    label = INCENTIVE_LABEL_CASA if code in INCENTIVE_CASA else INCENTIVE_LABEL
+    return [(invest * rate, INCENTIVE_YEARS, label)]
 
 
 def _improvements(r: Resolved, base: dict, *, abitazione_principale: bool = True) -> List[dict]:
@@ -860,13 +979,13 @@ def _improvements(r: Resolved, base: dict, *, abitazione_principale: bool = True
                         replace(r, solare_termico=True), COST_SOLAR_THERMAL))
 
     out: List[dict] = []
-    base_ep, base_cost = base["ep"]["gl_nren"], base["cost"]
+    base_ep, base_cost = base["ep"]["gl_nren"], base["cost_net"]
     for key, label, variant, invest in options:
         res = _evaluate(variant)
         saving_ep = base_ep - res["ep"]["gl_nren"]
         if saving_ep <= 0.5:
             continue
-        saving_eur = base_cost - res["cost"]
+        saving_eur = base_cost - res["cost_net"]
         invest = int(round(invest, -2))
         incentive = _incentive(key, invest, rate)
         out.append({
@@ -880,13 +999,15 @@ def _improvements(r: Resolved, base: dict, *, abitazione_principale: bool = True
             "tempo_ritorno_anni": round(invest / saving_eur, 1) if saving_eur > 50 else None,
             **_economics(invest, incentive, saving_eur),
             "_variant": variant,
+            "_incentive": incentive,
         })
     out.sort(key=lambda x: -x["riduzione_ep_pct"])
 
     # Scenario combinato: involucro + impianto migliore + rinnovabili
     if len(out) >= 2:
         combo = r
-        invest = incentive = 0.0
+        invest = 0.0
+        incentive: list = []
         chosen = []
         has_hp = any(o["codice"] == "pompa_calore" for o in out)
         for o in out:
@@ -895,11 +1016,11 @@ def _improvements(r: Resolved, base: dict, *, abitazione_principale: bool = True
             v = o["_variant"]
             combo = _merge(combo, v, r)
             invest += o["investimento_eur"]
-            incentive += o["incentivo_eur"]
+            incentive += o["_incentive"]
             chosen.append(_SHORT_LABEL.get(o["codice"], o["codice"].replace("_", " ")))
         res = _evaluate(combo)
         saving_ep = base_ep - res["ep"]["gl_nren"]
-        saving_eur = base_cost - res["cost"]
+        saving_eur = base_cost - res["cost_net"]
         out.append({
             "codice": "riqualificazione_globale",
             "intervento": "Riqualificazione completa (" + ", ".join(chosen) + ")",
@@ -914,6 +1035,7 @@ def _improvements(r: Resolved, base: dict, *, abitazione_principale: bool = True
         })
     for o in out:
         o.pop("_variant", None)
+        o.pop("_incentive", None)
         o.setdefault("classi_guadagnate", _class_gain(base["energy_class"], o["classe"]))
     return out
 
@@ -939,11 +1061,12 @@ def compute(
     longitude: Optional[float] = None,
     legacy: Optional[dict] = None,
     with_improvements: bool = True,
+    catasto_mq: Optional[float] = None,
 ) -> dict:
     r = resolve_inputs(
         building or BuildingInputs(),
         square_meters=square_meters, avg_height=avg_height, address=address,
-        latitude=latitude, longitude=longitude, legacy=legacy,
+        latitude=latitude, longitude=longitude, legacy=legacy, catasto_mq=catasto_mq,
     )
     base = _evaluate(r)
     result = {
@@ -967,7 +1090,9 @@ def compute(
         "ep": base["ep"],
         "riferimento": base["reference"],
         "qualita_involucro_invernale": base["winter_quality"],
-        "impianto": {**base["system"], "generatore": GENERATOR_LABEL[r.generatore]},
+        "impianto": {**base["system"], "generatore": GENERATOR_LABEL[r.generatore],
+                     **({"generatore_integrazione": GENERATOR_LABEL.get(r.gen2, r.gen2),
+                         "quota_integrazione_pct": round(r.share2 * 100)} if r.gen2 else {})},
         "consumi": base["consumption"],
         "costo_annuo_eur": round(base["cost"]),
         "co2_kg_anno": round(base["co2"]),
@@ -977,6 +1102,10 @@ def compute(
         "note": base["notes"],
     }
     principale = building.abitazione_principale if building else None
+    if principale is None and with_improvements:
+        result["assunzioni"] = r.assunzioni + [{
+            "campo": "abitazione_principale", "descrizione": "Abitazione principale",
+            "valore": "sì (detrazione al 50%; 36% se non lo è)"}]
     result["interventi"] = (
         _improvements(r, base, abitazione_principale=principale is not False)
         if with_improvements else [])
@@ -986,6 +1115,8 @@ def compute(
             f"Incentivi stimati come detrazione del {pct}% in {INCENTIVE_YEARS} anni "
             + ("(abitazione principale" + (", ipotesi non confermata dal sopralluogo)" if principale is None else ")")
                if principale is not False else "(unità diversa dall'abitazione principale)")
-            + ". Valori indicativi: aliquote, massimali e alternative come il Conto Termico "
-              "vanno verificati con un tecnico abilitato.")
+            + " per involucro, solare termico e regolazione (Ecobonus) e fotovoltaico (Bonus casa); "
+              "pompa di calore con il Conto Termico 3.0 del GSE (fino al 65%, rata unica fino a "
+              "15.000 €); caldaie a gas escluse dalle detrazioni dal 2025. Regole 2026, valori "
+              "indicativi: massimali e requisiti vanno verificati caso per caso.")
     return result

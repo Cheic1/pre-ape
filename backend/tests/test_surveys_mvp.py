@@ -150,7 +150,7 @@ class TestPhotoValidation:
             headers={**headers, "Content-Type": "application/json"},
         )
         assert response.status_code == 413
-        assert response.json()["detail"] == "Request body too large"
+        assert response.json()["detail"] == "Dati troppo grandi da inviare (foto troppo pesanti?)"
 
     def test_chunked_body_under_limit_still_works(self, client, auth_a):
         headers, _ = auth_a

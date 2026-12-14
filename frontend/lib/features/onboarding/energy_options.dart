@@ -27,7 +27,7 @@ const pianoOpts = [
   Opt('terra', 'Piano terra'),
   Opt('intermedio', 'Intermedio'),
   Opt('ultimo', 'Ultimo piano'),
-  Opt('unico', 'Cielo-terra'),
+  Opt('unico', 'Cielo-terra', hint: 'unico piano, tetto e terra'),
 ];
 
 const orientamentoOpts = [
@@ -45,7 +45,7 @@ const murOpts = [
   Opt('mattoni_pieni', 'Mattoni pieni'),
   Opt('mattoni_forati', 'Forati / cassa vuota'),
   Opt('blocchi_cemento', 'Blocchi cemento'),
-  Opt('cemento_armato', 'Pannelli c.a.'),
+  Opt('cemento_armato', 'Pannelli in cemento armato', hint: 'prefabbricati'),
   Opt('laterizio_alveolato', 'Laterizio alveolato'),
   Opt('legno', 'Legno'),
 ];
@@ -108,6 +108,23 @@ const combustibileOpts = [
   Opt('metano', 'Metano'),
   Opt('gpl', 'GPL'),
   Opt('gasolio', 'Gasolio'),
+  Opt('pellet', 'Pellet', hint: 'caldaia a biomassa'),
+  Opt('legna', 'Legna', hint: 'caldaia a biomassa'),
+];
+
+const combustibileBiomassaOpts = [
+  Opt('pellet', 'Pellet'),
+  Opt('legna', 'Legna / cippato'),
+];
+
+const integrazioneOpts = [
+  Opt('stufa_pellet', 'Stufa a pellet'),
+  Opt('stufa_legna', 'Stufa / camino a legna'),
+  Opt('split_aria_aria', 'Climatizzatori (split)'),
+  Opt('radiatori_elettrici', 'Radiatori elettrici'),
+  Opt('caldaia_tradizionale', 'Caldaia tradizionale'),
+  Opt('caldaia_condensazione', 'Caldaia a condensazione'),
+  Opt('pompa_calore_aria_acqua', 'Pompa di calore'),
 ];
 
 const impiantoOpts = [
@@ -127,7 +144,7 @@ const regolazioneOpts = [
   Opt('nessuna', 'Nessuna', hint: 'solo caldaia'),
   Opt('termostato_ambiente', 'Termostato ambiente'),
   Opt('valvole_termostatiche', 'Valvole termostatiche'),
-  Opt('climatica_valvole', 'Climatica + valvole'),
+  Opt('climatica_valvole', 'Sonda esterna + valvole', hint: 'climatica e valvole termostatiche'),
 ];
 
 const acsOpts = [
@@ -172,6 +189,7 @@ const Map<String, List<Opt>> kBuildingOptions = {
   'vetro': vetroOpts,
   'generatore': generatoreOpts,
   'combustibile': combustibileOpts,
+  'generatore_integrazione': integrazioneOpts,
   'impianto': impiantoOpts,
   'terminali': terminaliOpts,
   'regolazione': regolazioneOpts,
@@ -192,6 +210,11 @@ String optionLabel(String key, Object? value) {
 }
 
 /// Generatori senza combustibile da scegliere.
+bool isHeatPump(Object? generatore) =>
+    generatore == 'pompa_calore_aria_acqua' ||
+    generatore == 'pompa_calore_geotermica' ||
+    generatore == 'split_aria_aria';
+
 bool usesFuel(Object? generatore) =>
     generatore == null ||
     generatore == 'caldaia_tradizionale' ||

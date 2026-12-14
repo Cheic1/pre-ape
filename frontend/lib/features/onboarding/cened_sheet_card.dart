@@ -13,6 +13,7 @@ import 'package:pre_ape/features/onboarding/survey_provider.dart';
 import 'package:pre_ape/features/onboarding/survey_save.dart';
 import 'package:pre_ape/features/web/web_download_stub.dart'
     if (dart.library.js_interop) 'package:pre_ape/features/web/web_download.dart';
+import 'package:pre_ape/models/account.dart';
 import 'package:pre_ape/models/survey.dart';
 import 'package:pre_ape/services/api_client.dart';
 
@@ -89,8 +90,24 @@ class _CenedSheetCardState extends ConsumerState<CenedSheetCard> {
         if (!ok || !mounted) return;
       }
       final id = ref.read(surveyProvider).data.surveyId!;
-      final file =
-          await ref.read(surveySaveApiProvider).downloadCenedXml(id, format);
+      final api = ref.read(surveySaveApiProvider);
+      CenedCheck? check;
+      try {
+        check = await api.getCenedCheck(id, format);
+      } on UnauthorizedException {
+        rethrow;
+      } on ApiException {
+        check = null; // server vecchio o errore: il file esce comunque
+      }
+      if (check != null && (!check.ready || check.warnings.isNotEmpty)) {
+        if (!mounted) return;
+        final go = await showDialog<bool>(
+          context: context,
+          builder: (_) => CenedCheckDialog(check: check!),
+        );
+        if (go != true || !mounted) return;
+      }
+      final file = await api.downloadCenedXml(id, format);
       downloadBytesFile(file.filename, file.bytes, 'application/zip');
       messenger.showSnackBar(SnackBar(
         content: Text('File CENED scaricato: ${file.filename}'),
@@ -309,6 +326,78 @@ class _EstimatedPill extends StatelessWidget {
       child: const Text('stimato',
           style: TextStyle(
               color: AppColors.accent, fontSize: 10, fontWeight: FontWeight.w600)),
+    );
+  }
+}
+
+
+/// Esito del controllo prima dell'export: errori (l'import in CENED fallirà o
+/// sarà inutile) e avvisi (default da verificare, dati da inserire a mano).
+class CenedCheckDialog extends StatelessWidget {
+  const CenedCheckDialog({super.key, required this.check});
+
+  final CenedCheck check;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget item(CheckItem i, bool error) => Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(error ? Icons.error_outline : Icons.info_outline,
+                  size: 18,
+                  color: error ? AppColors.error : AppColors.warning),
+              const SizedBox(width: 8),
+              Expanded(child: Text(i.message, style: AppTextStyles.bodyMedium)),
+            ],
+          ),
+        );
+    return AlertDialog(
+      key: const ValueKey('cened_check_dialog'),
+      title: Text(check.ready
+          ? 'Prima di importare in CENED'
+          : 'Dati da completare per CENED'),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (check.errors.isNotEmpty) ...[
+                Text(
+                    check.errors.length == 1
+                        ? '1 problema impedisce un import corretto:'
+                        : '${check.errors.length} problemi impediscono un import corretto:',
+                    style: AppTextStyles.labelLarge
+                        .copyWith(color: AppColors.error)),
+                const SizedBox(height: 8),
+                for (final e in check.errors) item(e, true),
+                const SizedBox(height: 8),
+              ],
+              if (check.warnings.isNotEmpty) ...[
+                Text('Da verificare o inserire a mano in CENED:',
+                    style: AppTextStyles.labelLarge),
+                const SizedBox(height: 8),
+                for (final w in check.warnings) item(w, false),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('cened_check_fix'),
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Torna ai dati'),
+        ),
+        FilledButton(
+          key: const ValueKey('cened_check_go'),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(check.ready ? 'Scarica' : 'Scarica comunque'),
+        ),
+      ],
     );
   }
 }

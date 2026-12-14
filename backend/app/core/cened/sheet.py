@@ -390,6 +390,39 @@ def _serramenti(c: _Ctx) -> CenedSection:
     return CenedSection(key="serramenti", title="Serramenti", rows=rows)
 
 
+_INVOLUCRO = (
+    ("Pareti verso l'esterno", "pareti_opache", "pareti"),
+    ("Copertura / solaio superiore", "copertura", "copertura"),
+    ("Pavimento / solaio inferiore", "pavimento", "pavimento"),
+    ("Serramenti", "superfici_finestrate", "finestre"),
+)
+
+
+def _involucro(c: _Ctx) -> CenedSection:
+    """Superfici disperdenti e trasmittanze stimate dal motore: la base per
+    inserire strutture e serramenti in CENED (non esportati nel file XML)."""
+    geo = c.result.get("geometria") if isinstance(c.result.get("geometria"), dict) else {}
+    u = c.result.get("trasmittanze") if isinstance(c.result.get("trasmittanze"), dict) else {}
+    rows: List[CenedRow] = []
+    for label, geo_key, u_key in _INVOLUCRO:
+        area = geo.get(geo_key)
+        if not area:
+            continue
+        value = f"{_num(area)} m²"
+        if u.get(u_key) is not None:
+            value += f" · U ≈ {_num(u[u_key], 2)} W/m²K"
+        rows.append(_row(label, value, None, "stimato"))
+    stair = geo.get("verso_vano_scala")
+    if stair:
+        rows.append(_row("Pareti verso vano scala (non riscaldato)", f"{_num(stair)} m²", None, "stimato"))
+    if c.b.orientamento:
+        rows.append(_row("Esposizione prevalente delle finestre",
+                         ORIENTAMENTO_LABEL.get(c.b.orientamento, c.b.orientamento), None, "ok"))
+    if not rows:
+        rows.append(_row("Superfici disperdenti", None, None, "da_rilevare"))
+    return CenedSection(key="involucro", title="Involucro per CENED (superfici e U stimate)", rows=rows)
+
+
 def _generator_code(c: _Ctx) -> Optional[str]:
     code = (c.b.generatore
             or _LEGACY_GENERATOR.get(c.legacy("generator_type") or "")
@@ -470,6 +503,7 @@ def build_cened_sheet(survey, documents: Sequence[Any] = ()) -> CenedSheet:
             _subalterni(c),
             _strutture(c),
             _serramenti(c),
+            _involucro(c),
             _impianti(c),
             _documenti(documents),
         ],

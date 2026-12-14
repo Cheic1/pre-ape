@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pre_ape/core/constants/app_colors.dart';
 import 'package:pre_ape/core/constants/app_spacing.dart';
 import 'package:pre_ape/core/constants/app_text_styles.dart';
+import 'package:pre_ape/features/account/feedback_dialog.dart';
+import 'package:pre_ape/features/account/studio_page.dart';
 import 'package:pre_ape/features/admin/admin_pages.dart';
 import 'package:pre_ape/features/auth/auth_provider.dart';
 import 'package:pre_ape/features/legal/terms_gate.dart';
@@ -151,6 +153,13 @@ class _SurveyListPageState extends ConsumerState<SurveyListPage> {
               if (v == 'logout') ref.read(authProvider).logout();
               if (v == 'admin') _openAdmin();
               if (v == 'legal') showLegalDocumentsSheet(context);
+              if (v == 'studio') {
+                Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => const StudioPage()));
+              }
+              if (v == 'feedback') {
+                showFeedbackDialog(context, screen: 'Elenco sopralluoghi');
+              }
             },
             itemBuilder: (_) => [
               PopupMenuItem<String>(
@@ -171,6 +180,24 @@ class _SurveyListPageState extends ConsumerState<SurveyListPage> {
                     Flexible(child: Text('Amministrazione')),
                   ]),
                 ),
+              const PopupMenuItem<String>(
+                key: ValueKey('menu_studio'),
+                value: 'studio',
+                child: Row(children: [
+                  Icon(Icons.business_outlined, size: 18),
+                  SizedBox(width: 8),
+                  Flexible(child: Text('Il mio studio (logo e dati del report)')),
+                ]),
+              ),
+              const PopupMenuItem<String>(
+                key: ValueKey('menu_feedback'),
+                value: 'feedback',
+                child: Row(children: [
+                  Icon(Icons.feedback_outlined, size: 18),
+                  SizedBox(width: 8),
+                  Flexible(child: Text('Segnala un problema')),
+                ]),
+              ),
               const PopupMenuItem<String>(
                 value: 'legal',
                 child: Row(children: [

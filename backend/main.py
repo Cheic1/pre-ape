@@ -5,11 +5,13 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 
 from app.core.config import settings
+from app.core.errors_it import italian_message
 from app.api.v1 import router as api_v1_router
 from app.models.database import Base, engine
 
@@ -27,6 +29,7 @@ _ADDITIVE_MIGRATIONS = (
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_version VARCHAR(32)",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMP",
     "ALTER TABLE survey_documents ADD COLUMN IF NOT EXISTS cad JSON",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS studio JSON",
 )
 
 # Max request body: 14 photos × ~1 MB data-URL + JSON fields.
@@ -85,7 +88,7 @@ class _BodyTooLarge(HTTPException):
     body parsing (any other error would become a 400)."""
 
     def __init__(self):
-        super().__init__(status_code=413, detail="Request body too large")
+        super().__init__(status_code=413, detail="Dati troppo grandi da inviare (foto troppo pesanti?)")
 
 
 class LimitBodySizeMiddleware:
@@ -102,7 +105,7 @@ class LimitBodySizeMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        too_large = JSONResponse({"detail": "Request body too large"}, status_code=413)
+        too_large = JSONResponse({"detail": "Dati troppo grandi da inviare (foto troppo pesanti?)"}, status_code=413)
         for name, value in scope.get("headers", []):
             if name == b"content-length":
                 if value.isdigit() and int(value) > self.max_bytes:
@@ -135,6 +138,17 @@ class LimitBodySizeMiddleware:
 
 
 app.add_middleware(LimitBodySizeMiddleware, max_bytes=MAX_BODY_BYTES)
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error_it(_request, exc: RequestValidationError):
+    """422 con la stessa forma di FastAPI ma ``msg`` in italiano."""
+    detail = []
+    for err in exc.errors():
+        # niente "input": eviterebbe di rimandare indietro foto da 1 MB
+        detail.append({"type": err.get("type"), "loc": list(err.get("loc", ())),
+                       "msg": italian_message(err)})
+    return JSONResponse({"detail": detail}, status_code=422)
 
 
 # Include API v1 router

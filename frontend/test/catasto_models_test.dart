@@ -20,6 +20,7 @@ const _unitJson = <String, Object?>{
   'rendita_euro': 1032.91,
   'indirizzo': 'Via Roma 1',
   'piano': '2',
+  'climatizzata': true,
 };
 
 SurveyRead _read({List<Map<String, Object?>>? cadastral}) => SurveyRead.fromJson({

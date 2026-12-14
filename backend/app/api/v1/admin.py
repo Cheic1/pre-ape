@@ -26,10 +26,12 @@ from app.api.v1 import (
     get_db,
     is_admin,
 )
+from app.api.v1.account import FeedbackResponse
 from app.api.v1.cened import FORMAT_QUERY, CenedFormat, cened_sheet_for, cened_xml_response
 from app.api.v1.documents import DocumentMeta, document_content_response, document_meta
+from app.core.cened.check import CenedCheck, check_cened
 from app.core.cened.sheet import CenedSheet
-from app.models.database import AdminAuditLog, PhotoAnalysis, Survey, SurveyDocument, User
+from app.models.database import AdminAuditLog, Feedback, PhotoAnalysis, Survey, SurveyDocument, User
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -60,7 +62,7 @@ class AuditEntry(BaseModel):
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
     """401 without a valid token (get_current_user), 403 for non-admins."""
     if not is_admin(current_user):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin only")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Riservato all'amministratore")
     return current_user
 
 
@@ -89,14 +91,14 @@ def _audit(
 def _get_survey(db: Session, survey_id: UUID) -> Survey:
     survey = db.query(Survey).filter(Survey.id == survey_id).first()
     if survey is None:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
     return survey
 
 
 def _get_document(db: Session, doc_id: UUID) -> SurveyDocument:
     doc = db.query(SurveyDocument).filter(SurveyDocument.id == doc_id).first()
     if doc is None:
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise HTTPException(status_code=404, detail="Documento non trovato")
     return doc
 
 
@@ -144,7 +146,7 @@ async def list_user_surveys(
 ):
     user = db.get(User, user_id)
     if user is None:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Utente non trovato")
     surveys = (
         db.query(Survey)
         .filter(Survey.user_id == user_id)
@@ -186,9 +188,9 @@ async def delete_user(
     """
     user = db.get(User, user_id)
     if user is None:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Utente non trovato")
     if user.id == admin.id:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cannot delete yourself")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Non puoi eliminare il tuo account da qui")
     if (confirm_email or "").strip().lower() != user.email.lower():
         raise HTTPException(status_code=422, detail="confirm_email does not match the user's email")
 
@@ -274,6 +276,35 @@ async def delete_survey(
 
 
 # ---------------------------------------------------------------------------
+# Segnalazioni dall'app («Segnala un problema»)
+# ---------------------------------------------------------------------------
+@router.get("/feedback", response_model=List[FeedbackResponse])
+async def list_feedback(
+    limit: int = Query(default=200, ge=1, le=1000),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(Feedback, User.email)
+        .outerjoin(User, User.id == Feedback.user_id)
+        .order_by(Feedback.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    result = [
+        FeedbackResponse(
+            id=f.id, category=f.category, message=f.message, context=f.context,
+            survey_id=f.survey_id, app_version=f.app_version, created_at=f.created_at,
+            user_email=email,
+        )
+        for f, email in rows
+    ]
+    _audit(db, admin, "list_feedback", detail={"count": len(result)})
+    db.commit()
+    return result
+
+
+# ---------------------------------------------------------------------------
 # CENED (same output as /surveys/{id}/cened-*, for any user's survey)
 # ---------------------------------------------------------------------------
 @router.get("/surveys/{survey_id}/cened-sheet", response_model=CenedSheet)
@@ -286,6 +317,21 @@ async def view_cened_sheet(
            {"owner_email": _owner_email(db, survey)})
     db.commit()
     return sheet
+
+
+@router.get("/surveys/{survey_id}/cened-check", response_model=CenedCheck)
+async def view_cened_check(
+    survey_id: UUID,
+    format: CenedFormat = Query("1.2"),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    survey = _get_survey(db, survey_id)
+    check = check_cened(survey, format)
+    _audit(db, admin, "view_cened_check", "survey", survey.id,
+           {"owner_email": _owner_email(db, survey), "format": format})
+    db.commit()
+    return check
 
 
 @router.get("/surveys/{survey_id}/cened-xml")

@@ -11,3 +11,5 @@ Future<({String dataUrl, String name})?> pickDocumentFile({
   String accept = 'application/pdf,image/jpeg,image/png',
 }) async =>
     null;
+
+Future<List<String>?> pickVideoFrames({int frames = 4, bool camera = false}) async => null;

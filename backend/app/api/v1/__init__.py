@@ -44,7 +44,14 @@ Energy estimate (DM 26/06/2015 classification, UNI/TS 11300 simplified)
   POST /api/v1/estimate  {building?, square_meters?, avg_height?, address?,
                           latitude?, longitude?}  -> 200 EnergyResult (live preview)
   GET  /api/v1/climate/comuni?q=mil           -> 200 [{comune, provincia, zona, gradi_giorno…}]
-  GET  /api/v1/climate/resolve?address=&lat=&lon= -> 200 comune | 404
+  GET  /api/v1/climate/resolve?comune=&provincia=&address=&lat=&lon= -> 200 comune | 404
+
+Dictation (app.core.dettatura: rules + optional OpenAI-compatible LLM)
+  POST /api/v1/dettatura {text, use_ai?} -> 200 {building, survey, campi[{campo, etichetta,
+       valore, testo, fonte}], fonte, avvisi[]}  (a proposal: nothing is saved)
+  GET  /api/v1/foto-ai/status -> {enabled}
+  POST /api/v1/foto-ai {foto[{data_url, etichetta?}] (1..6)} -> same shape + osservazioni[]
+       503 no vision LLM, 502 LLM error (app.core.foto_ai)
 
 LLM consultant on the improvements (app.core.advisor, OpenAI-compatible LLM such
 as freellmapi; env LLM_BASE_URL / LLM_MODEL / LLM_API_KEY, empty = disabled)
@@ -269,7 +276,7 @@ class LegalDocument(BaseModel):
 
 _unauthorized = HTTPException(
     status_code=status.HTTP_401_UNAUTHORIZED,
-    detail="Not authenticated",
+    detail="Sessione scaduta: accedi di nuovo",
     headers={"WWW-Authenticate": "Bearer"},
 )
 
@@ -283,7 +290,7 @@ def rate_limit_auth(request: Request) -> None:
     if not auth_rate_limiter.allow(key):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Rate limit exceeded for auth endpoints",
+            detail="Troppi tentativi: riprova tra un minuto",
             headers={"Retry-After": "60"},
         )
 
@@ -362,7 +369,10 @@ class SurveyBase(BaseModel):
     generator_type: Optional[str] = Field(default=None, max_length=50)
     generator_power_kw: Optional[float] = Field(default=None, ge=0)
     generator_year: Optional[int] = Field(default=None, ge=1900, le=2100)
-    building: Optional[BuildingInputs] = None
+    building: Optional[BuildingInputs] = Field(
+        default=None,
+        description="Dati dell'edificio. In PUT il blocco va mandato completo: sostituisce "
+                    "quello salvato e i campi omessi tornano vuoti (valori tipici nella stima).")
     cadastral: Optional[List[CadastralUnit]] = Field(default=None, max_length=MAX_CADASTRAL_UNITS)
     photos: Optional[Dict[str, str]] = None
     additional_photos: Optional[List[str]] = None
@@ -465,10 +475,29 @@ def _building_of(survey: Survey) -> BuildingInputs:
         return BuildingInputs()
 
 
+def _heated_catasto_mq(survey: Survey) -> Optional[float]:
+    """Superficie catastale delle unità climatizzate (per la superficie utile
+    quando il tecnico non l'ha rilevata)."""
+    from app.core.cened.xml_export import _is_heated, _parse_units
+
+    total = sum(u.superficie_mq or 0 for u in _parse_units(survey.cadastral) if _is_heated(u))
+    return total or None
+
+
 def _apply_score(survey: Survey) -> None:
     """Server-side energy estimate (app.core.energy), stored with the survey."""
+    building = _building_of(survey)
+    if not building.comune:
+        # comune dalla prima unità catastale, se il tecnico l'ha scritto solo lì
+        from app.core.cened.xml_export import _parse_units
+
+        unit = next((u for u in _parse_units(survey.cadastral) if u.comune), None)
+        if unit is not None:
+            building = building.model_copy(
+                update={"comune": unit.comune, "provincia": building.provincia or unit.provincia})
     result = energy.compute(
-        _building_of(survey),
+        building,
+        catasto_mq=_heated_catasto_mq(survey),
         square_meters=survey.square_meters,
         avg_height=survey.avg_height,
         address=survey.address,
@@ -525,11 +554,11 @@ async def register(
 ):
     email = payload.email.strip().lower()
     if "@" not in email or email.startswith("@") or email.endswith("@"):
-        raise HTTPException(status_code=422, detail="Invalid email format")
+        raise HTTPException(status_code=422, detail="Email non valida")
 
     existing = db.query(User).filter(User.email == email).first()
     if existing is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Esiste già un account con questa email")
 
     user = User(
         id=uuid.uuid4(),
@@ -545,7 +574,7 @@ async def register(
     except IntegrityError:
         # unique email race with a concurrent register
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Esiste già un account con questa email")
     db.refresh(user)
     logger.info(f"Registered user {user.id}")
     return _token_response(user)
@@ -574,7 +603,7 @@ async def login(
     if not password_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password",
+            detail="Email o password non corretti",
             headers={"WWW-Authenticate": "Bearer"},
         )
     user.last_login = datetime.utcnow()
@@ -599,7 +628,7 @@ async def accept_terms(
 async def get_legal_document(doc: Literal["privacy", "termini", "dpa"]):
     rendered = legal.render(doc, legal.placeholder_values(settings))
     if rendered is None:  # unreachable with the Literal, kept defensive
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise HTTPException(status_code=404, detail="Documento non trovato")
     return rendered
 
 # API Endpoints (all require Authorization: Bearer <JWT>)
@@ -668,7 +697,7 @@ async def get_survey(
         Survey.user_id == current_user.id,
     ).first()
     if not survey:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
     return survey
 
 @router.put("/surveys/{survey_id}", response_model=SurveyResponse)
@@ -678,12 +707,14 @@ async def update_survey(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    """Aggiorna i campi inviati. I blocchi ``building`` e ``cadastral`` si
+    sostituiscono interi: per cambiare un solo dato rimanda il blocco completo."""
     survey = db.query(Survey).filter(
         Survey.id == survey_id,
         Survey.user_id == current_user.id,
     ).first()
     if not survey:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
 
     update_data = survey_update.model_dump(exclude_unset=True)
     for key, value in update_data.items():
@@ -708,7 +739,7 @@ async def delete_survey(
         Survey.user_id == current_user.id,
     ).first()
     if not survey:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
 
     db.query(PhotoAnalysis).filter(PhotoAnalysis.survey_id == survey.id).delete()
     db.delete(survey)
@@ -727,7 +758,7 @@ async def create_photo_analysis(
         Survey.user_id == current_user.id,
     ).first()
     if not survey:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
 
     db_analysis = PhotoAnalysis(
         id=uuid.uuid4(),
@@ -751,7 +782,7 @@ async def get_survey_photo_analyses(
         Survey.user_id == current_user.id,
     ).first()
     if not survey:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
 
     photo_analyses = db.query(PhotoAnalysis).filter(
         PhotoAnalysis.survey_id == survey_id
@@ -769,7 +800,7 @@ async def get_survey_results(
         Survey.user_id == current_user.id,
     ).first()
     if not survey:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
 
     # Calculate final results
     results = {
@@ -866,12 +897,16 @@ async def search_comuni(
 @router.get("/climate/resolve")
 async def resolve_comune(
     address: Optional[str] = None,
+    comune: Optional[str] = None,
+    provincia: Optional[str] = None,
     lat: Optional[float] = None,
     lon: Optional[float] = None,
     current_user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Comune (and its climate data) for a geocoded address / coordinates."""
-    found = climate.resolve(address[:512] if address else None, lat, lon)
+    found = climate.find(comune[:100], provincia) if comune else None
+    if found is None:
+        found = climate.resolve(address[:512] if address else None, lat, lon)
     if found is None:
         raise HTTPException(status_code=404, detail="Comune non individuato")
     return found.as_dict()
@@ -896,8 +931,11 @@ async def analyze_generator_photo(survey_id: str):
 
 
 # Sub-routers (imported last: they depend on get_db / get_current_user above).
-from app.api.v1 import admin, cened, documents  # noqa: E402
+from app.api.v1 import account, admin, cened, dettatura, documents, foto_ai  # noqa: E402
 
 router.include_router(documents.router)
 router.include_router(admin.router)
 router.include_router(cened.router)
+router.include_router(account.router)
+router.include_router(dettatura.router)
+router.include_router(foto_ai.router)
