@@ -132,7 +132,7 @@ class _Data:
         for u in skipped:
             self.missing.append(
                 f"Unità catastale sub. {u.subalterno or '?'} (categoria {u.categoria}): "
-                "non climatizzata, non esportata")
+                "non climatizzata, esclusa dal file (corretto se non è riscaldata)")
         self.units: List[_Unit] = []
         rows = heated or [CadastralUnit()]
         for u in rows:

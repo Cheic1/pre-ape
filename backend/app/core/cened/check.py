@@ -131,8 +131,8 @@ def check_cened(survey, format: Literal["2.0", "1.2"] = "1.2") -> CenedCheck:
         seen.add(text)
         warnings.append(CheckItem(message=f"Valore di default nel file, da verificare: {text}"))
     for text in xml.missing:
-        if text.startswith("Rendimenti"):
-            continue  # sempre calcolati da CENED
+        if text.startswith(("Rendimenti", "Unità catastale")):
+            continue  # sempre calcolati da CENED / unità non riscaldate escluse di proposito
         if text not in seen:
             seen.add(text)
             warnings.append(CheckItem(message=f"Non esportato, da inserire in CENED: {text}"))

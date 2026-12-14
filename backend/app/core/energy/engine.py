@@ -904,7 +904,9 @@ def _incentive(code: str, invest: float, rate: float) -> list:
         return []
     if code in INCENTIVE_CT:
         amount = invest * CT_RATE
-        return [(amount, 1 if amount <= CT_SINGLE_MAX else CT_YEARS, CT_LABEL)]
+        if amount <= CT_SINGLE_MAX:
+            return [(amount, 1, CT_LABEL + ", rata unica")]
+        return [(amount, CT_YEARS, CT_LABEL + f", in {CT_YEARS} rate annuali")]
     label = INCENTIVE_LABEL_CASA if code in INCENTIVE_CASA else INCENTIVE_LABEL
     return [(invest * rate, INCENTIVE_YEARS, label)]
 

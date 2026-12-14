@@ -251,7 +251,7 @@ String buildReportHtml(SurveyData s,
   </table>
 
   ${r == null ? '' : _consumption(r)}
-  ${r == null ? '' : _improvements(r, forClient: forClient)}
+  ${r == null ? '' : _improvements(r, forClient: forClient, condominio: b['tipologia'] == null || b['tipologia'] == 'appartamento' || b['impianto'] == 'centralizzato')}
   ${r == null || r.assunzioni.isEmpty ? '' : forClient ? _assumedNote : _assumptions(r)}
   ${forClient ? '' : _glossaryHtml()}
   ${cened == null || forClient ? '' : _cened(cened)}
@@ -342,9 +342,9 @@ String _consumption(EnergyResult r) => '''
   </table>
   <p class="note">Uso convenzionale (20 °C, periodo di riscaldamento di legge) e prezzi medi indicativi: i consumi reali dipendono dalle abitudini.</p>''';
 
-String _improvements(EnergyResult r, {bool forClient = false}) {
+String _improvements(EnergyResult r, {bool forClient = false, bool condominio = true}) {
   if (r.interventi.isEmpty) return '';
-  if (forClient) return _clientImprovements(r);
+  if (forClient) return _clientImprovements(r, condominio: condominio);
   return '''
   <h2>Interventi migliorativi raccomandati</h2>
   <table>
@@ -470,7 +470,7 @@ String _clientIncentive(Improvement i) {
   return tipo == null ? _eur(i.incentivoEur) : '${_eur(i.incentivoEur)}<br><span class="note">${_esc(tipo)}</span>';
 }
 
-String _clientImprovements(EnergyResult r) => '''
+String _clientImprovements(EnergyResult r, {bool condominio = true}) => '''
   <h2>Interventi che migliorerebbero la casa</h2>
   <table>
     <tr><th>Intervento</th><th class="num">Classe dopo l'intervento</th><th class="num">Risparmio all'anno</th><th class="num">Costo indicativo</th><th class="num">Incentivo</th><th class="num">Si ripaga in</th></tr>
@@ -478,8 +478,7 @@ String _clientImprovements(EnergyResult r) => '''
   </table>
   <p class="note">Costi indicativi IVA inclusa, da confermare con preventivi. «Si ripaga
   in» tiene conto del risparmio in bolletta e, dove c'è, dell'incentivo (detrazione
-  fiscale in 10 rate oppure Conto Termico). Gli interventi sulle parti comuni (cappotto,
-  facciata, copertura di un condominio) richiedono la delibera dell'assemblea.
+  fiscale in 10 rate oppure Conto Termico).${condominio ? ' Gli interventi sulle parti comuni (cappotto, facciata, copertura di un condominio) richiedono la delibera dell\'assemblea.' : ''}
   L'incentivo dipende dalla situazione fiscale di chi paga e dalle regole in vigore.</p>''';
 
 String _glossaryHtml() => '''
