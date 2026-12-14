@@ -598,7 +598,8 @@ def build_cened_xml_12(survey) -> CenedXml:
                          "(dalla scheda tecnica, da inserire in CENED)")
     if r.generatore not in ("caldaia_biomassa", "stufa_pellet", "stufa_legna") and x.b.anno_generatore:
         x.missing.append(f"Anno di installazione del generatore: {x.b.anno_generatore} "
-                         "(da inserire in CENED)")
+                         "(il formato 1.2 non ha un campo anno per questo generatore: "
+                         "riportalo in CENED)")
     regol, caratt = REGOLAZIONE_12[r.regolazione]
     x.missing.append("Strutture opache e serramenti (stratigrafie, superfici, esposizioni)")
     x.missing.append("Rendimenti, distribuzione, accumuli e risultati (calcolati da CENED)")

@@ -254,6 +254,12 @@ def resolve_inputs(
                     f"{net:g} m² (85% della superficie catastale di {catasto_mq:g} m²)")
     else:
         af = assume("square_meters", "Superficie utile", 80.0, "80 m²")
+        if square_meters is not None and square_meters <= 0:
+            warnings.append("Superficie utile 0 m²: dato non valido, la stima usa 80 m². "
+                            "Inserisci la superficie misurata.")
+    if af > 1000:
+        warnings.append(f"Superficie utile {af:g} m²: insolita per un'unità residenziale, "
+                        "verifica il dato (la stima vale per singole unità o piccoli edifici).")
     height = avg_height if avg_height and avg_height > 0 else assume(
         "avg_height", "Altezza netta interpiano", 2.7, "2,70 m")
 
@@ -346,6 +352,12 @@ def resolve_inputs(
             and generatore != "caldaia_biomassa":
         warnings.append(f"Combustibile {b.combustibile} ignorato: vale solo per le caldaie "
                         f"(il generatore indicato è {generatore.replace('_', ' ')}).")
+    if b.generatore_integrazione and b.generatore_integrazione == generatore:
+        warnings.append("Secondo generatore uguale a quello principale: ignorato.")
+    if generatore in ("caldaia_biomassa", "stufa_pellet", "stufa_legna"):
+        warnings.append("Biomassa: per legge conta quasi come rinnovabile (fattore di energia "
+                        "primaria non rinnovabile 0,2), quindi la classe migliora molto anche "
+                        "se l'involucro disperde. Guarda anche la qualità dell'involucro.")
     if generatore == "caldaia_biomassa" and b.combustibile in ("metano", "gpl", "gasolio"):
         warnings.append(f"Combustibile {b.combustibile} ignorato: la caldaia a biomassa usa "
                         "pellet, legna o cippato.")
@@ -1081,6 +1093,10 @@ def compute(
         "note": base["notes"],
     }
     principale = building.abitazione_principale if building else None
+    if principale is None and with_improvements:
+        result["assunzioni"] = r.assunzioni + [{
+            "campo": "abitazione_principale", "descrizione": "Abitazione principale",
+            "valore": "sì (detrazione al 50%; 36% se non lo è)"}]
     result["interventi"] = (
         _improvements(r, base, abitazione_principale=principale is not False)
         if with_improvements else [])
