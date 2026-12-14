@@ -409,6 +409,20 @@ class ApiClient {
       DictationResult.fromJson(await _request('POST', '$_apiPrefix/dettatura',
           body: {'text': text, 'use_ai': useAi}));
 
+  /// true se il server ha un modello AI con visione per le foto.
+  Future<bool> fotoAiEnabled() async =>
+      (await _request('GET', '$_apiPrefix/foto-ai/status'))['enabled'] == true;
+
+  /// Foto (etichetta, data-URL) → proposta di campi (`POST /foto-ai`).
+  Future<DictationResult> analyzePhotos(List<({String label, String dataUrl})> photos) async =>
+      DictationResult.fromJson(await _request('POST', '$_apiPrefix/foto-ai',
+          body: {
+            'foto': [
+              for (final p in photos) {'data_url': p.dataUrl, 'etichetta': p.label},
+            ],
+          },
+          timeout: const Duration(seconds: 120)));
+
   Future<FeedbackItem> sendFeedback({
     required String message,
     String category = 'problema',

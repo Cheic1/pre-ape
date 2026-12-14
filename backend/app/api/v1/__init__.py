@@ -49,6 +49,9 @@ Energy estimate (DM 26/06/2015 classification, UNI/TS 11300 simplified)
 Dictation (app.core.dettatura: rules + optional OpenAI-compatible LLM)
   POST /api/v1/dettatura {text, use_ai?} -> 200 {building, survey, campi[{campo, etichetta,
        valore, testo, fonte}], fonte, avvisi[]}  (a proposal: nothing is saved)
+  GET  /api/v1/foto-ai/status -> {enabled}
+  POST /api/v1/foto-ai {foto[{data_url, etichetta?}] (1..6)} -> same shape + osservazioni[]
+       503 no vision LLM, 502 LLM error (app.core.foto_ai)
 
 LLM consultant on the improvements (app.core.advisor, OpenAI-compatible LLM such
 as freellmapi; env LLM_BASE_URL / LLM_MODEL / LLM_API_KEY, empty = disabled)
@@ -928,10 +931,11 @@ async def analyze_generator_photo(survey_id: str):
 
 
 # Sub-routers (imported last: they depend on get_db / get_current_user above).
-from app.api.v1 import account, admin, cened, dettatura, documents  # noqa: E402
+from app.api.v1 import account, admin, cened, dettatura, documents, foto_ai  # noqa: E402
 
 router.include_router(documents.router)
 router.include_router(admin.router)
 router.include_router(cened.router)
 router.include_router(account.router)
 router.include_router(dettatura.router)
+router.include_router(foto_ai.router)

@@ -170,7 +170,12 @@ class DictationField {
 
 /// Proposta della dettatura: niente è salvato finché il tecnico non applica.
 class DictationResult {
-  const DictationResult({required this.campi, this.fonte = 'regole', this.avvisi = const []});
+  const DictationResult({
+    required this.campi,
+    this.fonte = 'regole',
+    this.avvisi = const [],
+    this.osservazioni = const [],
+  });
 
   factory DictationResult.fromJson(Map<String, dynamic> j) => DictationResult(
         campi: [
@@ -179,9 +184,13 @@ class DictationResult {
         ],
         fonte: j['fonte'] as String? ?? 'regole',
         avvisi: [for (final a in (j['avvisi'] as List? ?? const [])) a.toString()],
+        osservazioni: [for (final o in (j['osservazioni'] as List? ?? const [])) o.toString()],
       );
 
   final List<DictationField> campi;
   final String fonte;
   final List<String> avvisi;
+
+  /// Note dell'analisi foto (es. «caldaia murale a condensazione»).
+  final List<String> osservazioni;
 }

@@ -20,15 +20,17 @@ const dictationExample =
     'termostatiche, acqua calda dalla caldaia. Fotovoltaico da 3 kWp.»';
 
 /// Apre il dialogo; restituisce quanti campi sono stati applicati.
-Future<int> showDictationDialog(BuildContext context) async {
+/// Con [initial] mostra subito una proposta già pronta (es. dalle foto).
+Future<int> showDictationDialog(BuildContext context,
+    {DictationResult? initial, String title = 'Detta il sopralluogo'}) async {
   final applied = await showDialog<int>(
     context: context,
-    builder: (_) => const DictationDialog(),
+    builder: (_) => DictationDialog(initial: initial, title: title),
   );
   if ((applied ?? 0) > 0 && context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('$applied ${applied == 1 ? 'campo compilato' : 'campi compilati'} '
-          'dalla dettatura: controllali nei passi del sopralluogo.'),
+      content: Text('$applied ${applied == 1 ? 'campo compilato' : 'campi compilati'}: '
+          'controllali nei passi del sopralluogo.'),
       backgroundColor: AppColors.primaryDark,
     ));
   }
@@ -54,7 +56,10 @@ String dictationValueLabel(String campo, Object? value) {
 }
 
 class DictationDialog extends ConsumerStatefulWidget {
-  const DictationDialog({super.key});
+  const DictationDialog({super.key, this.initial, this.title = 'Detta il sopralluogo'});
+
+  final DictationResult? initial;
+  final String title;
 
   @override
   ConsumerState<DictationDialog> createState() => _DictationDialogState();
@@ -68,6 +73,16 @@ class _DictationDialogState extends ConsumerState<DictationDialog> {
   String? _error;
   DictationResult? _result;
   final Set<String> _selected = {};
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initial;
+    if (initial != null) {
+      _result = initial;
+      _selected.addAll(initial.campi.map((c) => c.campo));
+    }
+  }
 
   @override
   void dispose() {
@@ -160,10 +175,11 @@ class _DictationDialogState extends ConsumerState<DictationDialog> {
     final speech = ref.watch(speechInputProvider);
     final result = _result;
     return AlertDialog(
-      title: const Row(children: [
-        Icon(Icons.mic_none, color: AppColors.primary),
-        SizedBox(width: 8),
-        Expanded(child: Text('Detta il sopralluogo')),
+      title: Row(children: [
+        Icon(widget.initial == null ? Icons.mic_none : Icons.auto_awesome,
+            color: AppColors.primary),
+        const SizedBox(width: 8),
+        Expanded(child: Text(widget.title)),
       ]),
       content: SizedBox(
         width: 520,
@@ -186,9 +202,14 @@ class _DictationDialogState extends ConsumerState<DictationDialog> {
               ),
             ]
           : [
-              TextButton(
-                  onPressed: () => setState(() => _result = null),
-                  child: const Text('Modifica il testo')),
+              if (widget.initial == null)
+                TextButton(
+                    onPressed: () => setState(() => _result = null),
+                    child: const Text('Modifica il testo'))
+              else
+                TextButton(
+                    onPressed: () => Navigator.of(context).pop(0),
+                    child: const Text('Annulla')),
               FilledButton(
                 key: const ValueKey('dictation_apply'),
                 onPressed: _selected.isEmpty ? null : _apply,
@@ -258,6 +279,11 @@ class _DictationDialogState extends ConsumerState<DictationDialog> {
                     'poi applica: potrai sempre correggerli nei passi del sopralluogo.',
             style: AppTextStyles.bodySmall,
           ),
+          for (final o in r.osservazioni)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('• $o', style: AppTextStyles.bodySmall),
+            ),
           for (final a in r.avvisi)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -278,7 +304,7 @@ class _DictationDialogState extends ConsumerState<DictationDialog> {
                   title: Text('${c.etichetta}: ${dictationValueLabel(c.campo, c.valore)}'),
                   subtitle: c.testo == null
                       ? (c.fonte == 'ai' ? const Text('dedotto dall\'assistente AI') : null)
-                      : Text('«${c.testo}»'),
+                      : Text(c.fonte == 'foto' ? c.testo! : '«${c.testo}»'),
                 ),
             ]),
           ),

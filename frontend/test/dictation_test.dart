@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:pre_ape/features/auth/auth_provider.dart';
 import 'package:pre_ape/features/onboarding/dictation_dialog.dart';
+import 'package:pre_ape/features/onboarding/photo_ai_card.dart';
 import 'package:pre_ape/features/onboarding/survey_provider.dart';
 import 'package:pre_ape/models/account.dart';
 import 'package:pre_ape/services/api_client.dart';
@@ -126,5 +127,68 @@ void main() {
     expect(notifier.data.building.containsKey('anno_costruzione'), isFalse);
     expect(notifier.data.squareMeters, 140.0);
     expect(find.textContaining('2 campi compilati'), findsOneWidget);
+  });
+
+  test('photosForAi: prima gli slot, poi le aggiuntive, massimo 6', () {
+    final s = SurveyData()
+      ..photos = {'Caldaia': 'data:image/png;base64,AA', 'Rotta': 'http://x'}
+      ..additionalPhotos = List.filled(8, 'data:image/jpeg;base64,BB');
+    final list = photosForAi(s);
+    expect(list.length, kMaxAiPhotos);
+    expect(list.first.label, 'Caldaia');
+    expect(list[1].label, 'Foto 1');
+  });
+
+  testWidgets('foto AI: card visibile se attiva, proposta e applicazione', (tester) async {
+    final api = ApiClient(
+      baseUrl: 'http://t.test',
+      client: MockClient((req) async {
+        if (req.url.path.endsWith('/foto-ai/status')) {
+          return http.Response(jsonEncode({'enabled': true}), 200);
+        }
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        expect((body['foto'] as List).single['etichetta'], 'Caldaia');
+        return http.Response(
+            jsonEncode({
+              'fonte': 'foto',
+              'osservazioni': ['Caldaia murale a condensazione'],
+              'campi': [
+                {'campo': 'generatore', 'etichetta': 'Generatore',
+                 'valore': 'caldaia_condensazione', 'testo': 'targa', 'fonte': 'foto'},
+                {'campo': 'anno_generatore', 'etichetta': 'Anno generatore',
+                 'valore': 2016, 'testo': 'targa: 2016', 'fonte': 'foto'},
+              ],
+            }),
+            200);
+      }),
+    )..setToken('tok');
+    late SurveyNotifier notifier;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [apiClientProvider.overrideWithValue(api)],
+      child: MaterialApp(
+        home: Scaffold(
+          body: Consumer(builder: (context, ref, _) {
+            notifier = ref.watch(surveyProvider);
+            return const SingleChildScrollView(child: PhotoAiCard());
+          }),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Compila dalle foto (AI)'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('photo_ai_run')));
+    await tester.pump();
+    expect(find.textContaining('Aggiungi almeno una foto'), findsOneWidget);
+
+    notifier.updatePhoto('Caldaia', 'data:image/png;base64,AA');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('photo_ai_run')));
+    await tester.pumpAndSettle();
+    expect(find.text('Dati letti dalle foto'), findsOneWidget);
+    expect(find.text('• Caldaia murale a condensazione'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('dictation_apply')));
+    await tester.pumpAndSettle();
+    expect(notifier.data.building['generatore'], 'caldaia_condensazione');
+    expect(notifier.data.building['anno_generatore'], 2016);
   });
 }
