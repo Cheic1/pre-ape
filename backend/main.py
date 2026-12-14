@@ -27,6 +27,7 @@ _ADDITIVE_MIGRATIONS = (
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_version VARCHAR(32)",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMP",
     "ALTER TABLE survey_documents ADD COLUMN IF NOT EXISTS cad JSON",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS studio JSON",
 )
 
 # Max request body: 14 photos × ~1 MB data-URL + JSON fields.

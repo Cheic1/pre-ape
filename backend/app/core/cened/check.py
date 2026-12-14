@@ -1,0 +1,99 @@
+"""Controllo dei dati prima dell'export CENED (``GET /surveys/{id}/cened-check``).
+
+Il file .zip per CENED+2.0 esce sempre (con valori di default dove serve), ma
+alcuni dati mancanti fanno fallire l'import o la conversione in CENED, altri
+vanno solo verificati. ``check_cened(survey)`` è pura e li divide in:
+
+* ``errors`` – bloccano o rendono inutile l'import (comune non riconosciuto,
+  quindi niente codice ISTAT; foglio/particella mancanti; nessuna unità
+  climatizzata; stima non calcolata);
+* ``warnings`` – valori di default scritti nel file e dati che CENED non riceve
+  dal file (da inserire a mano).
+
+``ready`` è vero quando non ci sono errori. È un aiuto al tecnico: la stima
+resta preliminare e il calcolo dell'APE si fa in CENED.
+"""
+from __future__ import annotations
+
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel
+
+from app.core.cened.xml_export import build_calcolo_xml_20, build_cened_xml_12, _Data, _is_heated, _parse_units
+
+LOMBARDIA = "Lombardia"
+
+
+class CheckItem(BaseModel):
+    field: Optional[str] = None
+    message: str
+
+
+class CenedCheck(BaseModel):
+    ready: bool
+    format: Literal["2.0", "1.2"]
+    errors: List[CheckItem]
+    warnings: List[CheckItem]
+
+
+def check_cened(survey, format: Literal["2.0", "1.2"] = "1.2") -> CenedCheck:
+    errors: List[CheckItem] = []
+    warnings: List[CheckItem] = []
+
+    data = _Data(survey)
+    if data.comune is None:
+        errors.append(CheckItem(
+            field="comune",
+            message="Comune non riconosciuto: CENED richiede il codice ISTAT per i dati "
+                    "climatici. Indica il comune (e la provincia) nei dati generali o catastali."))
+    elif data.comune.regione and data.comune.regione != LOMBARDIA:
+        errors.append(CheckItem(
+            field="comune",
+            message=f"{data.comune.nome} ({data.comune.provincia}) non è in Lombardia: "
+                    "CENED+2.0 certifica solo immobili lombardi."))
+
+    units = _parse_units(getattr(survey, "cadastral", None))
+    if not units or not any(u.foglio and u.particella for u in units):
+        errors.append(CheckItem(
+            field="cadastral",
+            message="Dati catastali mancanti: servono almeno foglio e particella "
+                    "(carica la visura o inseriscili a mano)."))
+    else:
+        if units and not any(_is_heated(u.categoria) for u in units):
+            errors.append(CheckItem(
+                field="cadastral",
+                message="Nessuna unità climatizzata: le categorie catastali indicate non sono "
+                        "residenziali (A/1…A/9, A/11), quindi non c'è nulla da esportare."))
+        for u in units:
+            if (u.foglio or u.particella) and not u.subalterno:
+                warnings.append(CheckItem(
+                    field="cadastral",
+                    message=f"Subalterno mancante per foglio {u.foglio or '?'} "
+                            f"particella {u.particella or '?'}."))
+
+    if getattr(survey, "energy_result", None) is None:
+        errors.append(CheckItem(
+            field="energy_result",
+            message="Stima non calcolata: salva il sopralluogo dopo aver compilato l'edificio."))
+
+    if not (getattr(survey, "address", None) or "").strip() and not any(u.indirizzo for u in units):
+        warnings.append(CheckItem(field="address", message="Indirizzo dell'immobile mancante."))
+
+    build = build_calcolo_xml_20 if format == "2.0" else build_cened_xml_12
+    xml = build(survey)
+    seen = set()
+    for text in xml.defaults:
+        if text in seen or text.startswith(("Configurazione calcolo", "Proprietà/uso pubblico",
+                                            "Comune/codice ISTAT", "Foglio/particella",
+                                            "Numero proprietari", "Destinazione d'uso")):
+            continue  # scelte fisse del formato o già fra gli errori
+        seen.add(text)
+        warnings.append(CheckItem(message=f"Valore di default nel file, da verificare: {text}"))
+    for text in xml.missing:
+        if text.startswith("Rendimenti"):
+            continue  # sempre calcolati da CENED
+        if text not in seen:
+            seen.add(text)
+            warnings.append(CheckItem(message=f"Non esportato, da inserire in CENED: {text}"))
+
+    return CenedCheck(ready=not errors, format=format, errors=errors, warnings=warnings)

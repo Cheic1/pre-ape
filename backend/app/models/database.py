@@ -37,6 +37,8 @@ class User(Base):
     # Termini d'uso / DPA accettati (app.legal.LEGAL_VERSION) e quando
     terms_version = Column(String(32))
     terms_accepted_at = Column(DateTime)
+    # Dati dello studio per l'intestazione del report (app.api.v1.account.StudioProfile)
+    studio = Column(JSON)
     created_at = Column(DateTime, default=datetime.utcnow)
     last_login = Column(DateTime)
     
@@ -150,6 +152,21 @@ class AdminAuditLog(Base):
     target_type = Column(String(30))  # user | survey | document
     target_id = Column(String(64))
     detail = Column(JSON)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+class Feedback(Base):
+    """Segnalazione inviata dall'app («Segnala un problema»)."""
+    __tablename__ = "feedback"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    survey_id = Column(UUID(as_uuid=True), ForeignKey("surveys.id", ondelete="SET NULL"))
+    category = Column(String(20), nullable=False)  # problema | idea | altro
+    message = Column(Text, nullable=False)
+    context = Column(String(200))  # schermata/passo dell'app
+    app_version = Column(String(40))
+    user_agent = Column(String(300))
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
 
 

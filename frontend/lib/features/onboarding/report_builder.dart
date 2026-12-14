@@ -7,6 +7,7 @@ library;
 import 'package:pre_ape/features/onboarding/energy_options.dart';
 import 'package:pre_ape/features/onboarding/survey_provider.dart';
 import 'package:pre_ape/features/onboarding/web_media.dart';
+import 'package:pre_ape/models/account.dart';
 import 'package:pre_ape/models/energy.dart';
 import 'package:pre_ape/models/survey.dart';
 
@@ -45,8 +46,41 @@ const _classColors = {
 String _row(String label, Object? value, {bool assumed = false}) =>
     '<tr><td>${_esc(label)}</td><td>${_esc(value)}${assumed ? ' <span class="est">stimato</span>' : ''}</td></tr>';
 
+/// Intestazione con logo e dati dello studio (vuota se il profilo è vuoto).
+String _studioHeader(StudioProfile? p) {
+  if (p == null || p.isEmpty) return '';
+  final logo = p.logo != null && isImageDataUrl(p.logo!)
+      ? '<img class="logo" src="${_esc(p.logo)}" alt="Logo dello studio">'
+      : '';
+  final lines = [
+    if (p.studioNome != null) '<b>${_esc(p.studioNome)}</b>',
+    if (p.tecnico != null) _esc(p.tecnico),
+    if (p.albo != null) _esc(p.albo),
+    if (p.indirizzo != null) _esc(p.indirizzo),
+    [
+      if (p.telefono != null) 'Tel. ${_esc(p.telefono)}',
+      if (p.email != null) _esc(p.email),
+    ].join(' · '),
+    if (p.piva != null) 'P.IVA ${_esc(p.piva)}',
+  ].where((l) => l.isNotEmpty).join('<br>');
+  return '<div class="studio">$logo<div>$lines</div></div>';
+}
+
+String _signature(StudioProfile? p) {
+  final who = p?.tecnico ?? p?.studioNome;
+  return '''
+  <div class="sign">
+    <div>Data ____________________</div>
+    <div>Il tecnico${who == null ? '' : '<br>${_esc(who)}'}<br><br>____________________</div>
+  </div>''';
+}
+
 /// [cened]: scheda CENED dei dati salvati (opzionale, sezione omessa se null).
-String buildReportHtml(SurveyData s, {CenedSheet? cened}) {
+/// [studio]: intestazione dello studio (logo, contatti) in testa al report.
+/// [forClient]: versione da consegnare al cliente: niente scheda CENED, note
+/// interne e dettagli di calcolo, con spazio per la firma del tecnico.
+String buildReportHtml(SurveyData s,
+    {CenedSheet? cened, StudioProfile? studio, bool forClient = false}) {
   final now = DateTime.now();
   final date =
       '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
@@ -133,6 +167,12 @@ String buildReportHtml(SurveyData s, {CenedSheet? cened}) {
   .missing td:last-child { color: #b54708; font-style: italic; }
   .field { display: block; font-size: 10px; color: #98a2b3;
            font-family: ui-monospace, monospace; }
+  .studio { display: flex; gap: 16px; align-items: center; font-size: 13px;
+            color: #344054; border-bottom: 2px solid #e2e5ea; padding-bottom: 16px;
+            margin-bottom: 20px; line-height: 1.45; }
+  .studio .logo { max-width: 140px; max-height: 80px; object-fit: contain; }
+  .sign { display: flex; justify-content: space-between; gap: 24px; margin-top: 36px;
+          font-size: 13px; color: #344054; }
   .footer { margin-top: 28px; font-size: 12px; color: #98a2b3;
             border-top: 1px solid #e2e5ea; padding-top: 12px; }
   @media print { body { background: #fff; padding: 0; }
@@ -141,7 +181,8 @@ String buildReportHtml(SurveyData s, {CenedSheet? cened}) {
 </head>
 <body>
 <div class="card">
-  <h1>Pre-APE – Valutazione energetica preliminare</h1>
+  ${_studioHeader(studio)}
+  <h1>${forClient ? 'Valutazione energetica preliminare' : 'Pre-APE – Valutazione energetica preliminare'}</h1>
   <div class="sub">Sopralluogo del $date${s.title != null && s.title!.isNotEmpty ? ' · ${_esc(s.title)}' : ''}</div>
 
   ${r == null ? '<p>Stima non disponibile.</p>' : _summary(r)}
@@ -199,13 +240,13 @@ String buildReportHtml(SurveyData s, {CenedSheet? cened}) {
     ${opt('raffrescamento', 'Raffrescamento')}
     ${opt('vmc', 'Ventilazione')}
     ${_row('Fotovoltaico', b['fotovoltaico_kwp'] == null ? 'No' : '${_n(b['fotovoltaico_kwp'], 1)} kWp')}
-    ${r == null ? '' : _row('Rendimento globale riscaldamento', _n(r.impianto['eta_h_globale'], 2))}
+    ${r == null || forClient ? '' : _row('Rendimento globale riscaldamento', _n(r.impianto['eta_h_globale'], 2))}
   </table>
 
   ${r == null ? '' : _consumption(r)}
   ${r == null ? '' : _improvements(r)}
-  ${r == null || r.assunzioni.isEmpty ? '' : _assumptions(r)}
-  ${cened == null ? '' : _cened(cened)}
+  ${r == null || r.assunzioni.isEmpty ? '' : forClient ? _assumedNote : _assumptions(r)}
+  ${cened == null || forClient ? '' : _cened(cened)}
 
   <h2>Rilievo fotografico</h2>
   ${photoSections.isEmpty ? '<p>Nessuna foto inserita.</p>' : '<div class="photos">\n$photoSections\n</div>'}
@@ -213,8 +254,7 @@ String buildReportHtml(SurveyData s, {CenedSheet? cened}) {
   <h2>Foto aggiuntive</h2>
   ${additionalValid.isEmpty ? '<p>Nessuna foto aggiuntiva.</p>' : '<div class="photos">\n$additionalSections\n</div>'}
 
-  <h2>Note del tecnico</h2>
-  <p class="notes">${_esc(s.notes)}</p>
+  ${forClient ? _signature(studio) : _notes(s.notes)}
 
   <div class="footer">
     ${_esc(r?.metodo ?? '')}<br>
@@ -366,3 +406,11 @@ String _assumptions(EnergyResult r) => '''
   <table class="kv">
     ${r.assunzioni.map((a) => _row(a.descrizione, a.valore)).join('\n    ')}
   </table>''';
+
+const _assumedNote = '<p class="note">Alcuni dati non rilevati durante il '
+    'sopralluogo sono stati stimati con valori tipici per l\'epoca e la '
+    'tipologia dell\'edificio.</p>';
+
+String _notes(String? notes) => '''
+  <h2>Note del tecnico</h2>
+  <p class="notes">${_esc(notes)}</p>''';

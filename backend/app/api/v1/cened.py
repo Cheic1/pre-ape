@@ -1,4 +1,4 @@
-"""CENED+2.0: GET /surveys/{id}/cened-sheet e GET /surveys/{id}/cened-xml.
+"""CENED+2.0: GET /surveys/{id}/cened-sheet, /cened-check e /cened-xml.
 
 Le stesse risposte per l'amministratore (sopralluoghi di altri utenti) sono in
 ``app.api.v1.admin`` e riusano :func:`cened_sheet_for` / :func:`cened_xml_response`.
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, defer
 
 from app.api.v1 import get_current_user, get_db
 from app.api.v1.documents import document_meta
+from app.core.cened.check import CenedCheck, check_cened
 from app.core.cened.sheet import CenedSheet, build_cened_sheet
 from app.core.cened.xml_export import build_calcolo_xml_20, build_cened_xml_12
 from app.models.database import Survey, SurveyDocument, User
@@ -56,6 +57,17 @@ def cened_sheet_for(db: Session, survey: Survey) -> CenedSheet:
     )
     documents = [document_meta(doc, uploader) for doc, uploader in rows]
     return build_cened_sheet(survey, documents)
+
+
+@router.get("/surveys/{survey_id}/cened-check", response_model=CenedCheck)
+async def get_cened_check(
+    survey_id: UUID,
+    format: CenedFormat = Query("1.2", description="formato dell'export da controllare"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Controllo prima dell'export: errori che bloccano l'import e avvisi da verificare."""
+    return check_cened(_owned_survey(db, survey_id, current_user), format)
 
 
 @router.get("/surveys/{survey_id}/cened-xml")

@@ -26,10 +26,12 @@ from app.api.v1 import (
     get_db,
     is_admin,
 )
+from app.api.v1.account import FeedbackResponse
 from app.api.v1.cened import FORMAT_QUERY, CenedFormat, cened_sheet_for, cened_xml_response
 from app.api.v1.documents import DocumentMeta, document_content_response, document_meta
+from app.core.cened.check import CenedCheck, check_cened
 from app.core.cened.sheet import CenedSheet
-from app.models.database import AdminAuditLog, PhotoAnalysis, Survey, SurveyDocument, User
+from app.models.database import AdminAuditLog, Feedback, PhotoAnalysis, Survey, SurveyDocument, User
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -274,6 +276,35 @@ async def delete_survey(
 
 
 # ---------------------------------------------------------------------------
+# Segnalazioni dall'app («Segnala un problema»)
+# ---------------------------------------------------------------------------
+@router.get("/feedback", response_model=List[FeedbackResponse])
+async def list_feedback(
+    limit: int = Query(default=200, ge=1, le=1000),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(Feedback, User.email)
+        .outerjoin(User, User.id == Feedback.user_id)
+        .order_by(Feedback.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    result = [
+        FeedbackResponse(
+            id=f.id, category=f.category, message=f.message, context=f.context,
+            survey_id=f.survey_id, app_version=f.app_version, created_at=f.created_at,
+            user_email=email,
+        )
+        for f, email in rows
+    ]
+    _audit(db, admin, "list_feedback", detail={"count": len(result)})
+    db.commit()
+    return result
+
+
+# ---------------------------------------------------------------------------
 # CENED (same output as /surveys/{id}/cened-*, for any user's survey)
 # ---------------------------------------------------------------------------
 @router.get("/surveys/{survey_id}/cened-sheet", response_model=CenedSheet)
@@ -286,6 +317,21 @@ async def view_cened_sheet(
            {"owner_email": _owner_email(db, survey)})
     db.commit()
     return sheet
+
+
+@router.get("/surveys/{survey_id}/cened-check", response_model=CenedCheck)
+async def view_cened_check(
+    survey_id: UUID,
+    format: CenedFormat = Query("1.2"),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    survey = _get_survey(db, survey_id)
+    check = check_cened(survey, format)
+    _audit(db, admin, "view_cened_check", "survey", survey.id,
+           {"owner_email": _owner_email(db, survey), "format": format})
+    db.commit()
+    return check
 
 
 @router.get("/surveys/{survey_id}/cened-xml")

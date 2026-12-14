@@ -18,6 +18,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../models/account.dart';
 import '../models/energy.dart';
 import '../models/legal.dart';
 import '../models/survey.dart';
@@ -379,6 +380,44 @@ class ApiClient {
         await _request('GET', '$_apiPrefix/surveys/$surveyId/cened-sheet');
     return CenedSheet.fromJson(json);
   }
+
+  /// `GET /api/v1/surveys/{id}/cened-check?format=` → errori e avvisi da
+  /// vedere prima di scaricare il file CENED.
+  Future<CenedCheck> getCenedCheck(String surveyId, String format) async {
+    final f = Uri.encodeQueryComponent(format);
+    final json = await _request(
+        'GET', '$_apiPrefix/surveys/$surveyId/cened-check?format=$f');
+    return CenedCheck.fromJson(json);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Studio e segnalazioni
+  // ---------------------------------------------------------------------------
+
+  /// `GET /api/v1/me/studio` → intestazione dello studio per il report.
+  Future<StudioProfile> getStudio() async =>
+      StudioProfile.fromJson(await _request('GET', '$_apiPrefix/me/studio'));
+
+  /// `PUT /api/v1/me/studio` (sostituisce tutto il profilo).
+  Future<StudioProfile> saveStudio(StudioProfile profile) async =>
+      StudioProfile.fromJson(await _request('PUT', '$_apiPrefix/me/studio',
+          body: profile.toJson()));
+
+  /// `POST /api/v1/feedback` («Segnala un problema»).
+  Future<FeedbackItem> sendFeedback({
+    required String message,
+    String category = 'problema',
+    String? context,
+    String? surveyId,
+    String? appVersion,
+  }) async =>
+      FeedbackItem.fromJson(await _request('POST', '$_apiPrefix/feedback', body: {
+        'category': category,
+        'message': message,
+        if (context != null) 'context': context,
+        if (surveyId != null) 'survey_id': surveyId,
+        if (appVersion != null) 'app_version': appVersion,
+      }));
 
   // ---------------------------------------------------------------------------
   // Transport

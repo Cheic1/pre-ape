@@ -9,6 +9,7 @@ import 'package:pre_ape/core/constants/app_spacing.dart';
 import 'package:pre_ape/core/constants/app_text_styles.dart';
 import 'package:pre_ape/features/admin/admin_download.dart';
 import 'package:pre_ape/features/admin/admin_models.dart';
+import 'package:pre_ape/models/account.dart' show FeedbackItem;
 import 'package:pre_ape/features/admin/delete_user_dialog.dart';
 import 'package:pre_ape/features/auth/auth_provider.dart';
 import 'package:pre_ape/features/onboarding/onboarding_page.dart';
@@ -274,6 +275,14 @@ class _AdminUsersPageState extends ConsumerState<AdminUsersPage> {
       appBar: AppBar(
         title: const Text('Amministrazione · Utenti'),
         actions: [
+          IconButton(
+            key: const ValueKey('admin_feedback'),
+            tooltip: 'Segnalazioni',
+            icon: const Icon(Icons.feedback_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const AdminFeedbackPage()),
+            ),
+          ),
           IconButton(
             key: const ValueKey('admin_audit'),
             tooltip: 'Registro accessi',
@@ -615,6 +624,69 @@ String _size(int bytes) {
 }
 
 // ── Registro accessi ────────────────────────────────────────────────────
+
+/// Segnalazioni inviate dall'app («Segnala un problema»).
+class AdminFeedbackPage extends ConsumerStatefulWidget {
+  const AdminFeedbackPage({super.key});
+
+  @override
+  ConsumerState<AdminFeedbackPage> createState() => _AdminFeedbackPageState();
+}
+
+class _AdminFeedbackPageState extends ConsumerState<AdminFeedbackPage> {
+  List<FeedbackItem>? _items;
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final items = await ref.read(adminApiProvider).listFeedback();
+      if (mounted) setState(() => _items = items);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = 'Impossibile caricare le segnalazioni.');
+        await _handleError(context, ref, e, 'Caricamento');
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Segnalazioni')),
+      body: _AsyncList<FeedbackItem>(
+        items: _items,
+        loading: _loading,
+        error: _error,
+        onRefresh: _refresh,
+        emptyText: 'Nessuna segnalazione',
+        itemBuilder: (f) => _Tile(
+          key: ValueKey('feedback_${f.id}'),
+          title: f.message,
+          lines: [
+            '${formatAdminDate(f.createdAt)} · ${f.category} · '
+                '${f.userEmail ?? 'utente eliminato'}',
+            if (f.context != null) f.context!,
+            if (f.surveyId != null) 'Pratica ${f.surveyId}',
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class AdminAuditPage extends ConsumerStatefulWidget {
   const AdminAuditPage({super.key, this.pageSize = 50});

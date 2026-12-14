@@ -174,6 +174,8 @@ class AuditEntry {
         'download_document' => 'Download documento',
         'delete_document' => 'Eliminazione documento',
         'delete_user' => 'Eliminazione utente',
+        'list_feedback' => 'Elenco segnalazioni',
+        'view_cened_check' => 'Controllo CENED',
         _ => action,
       };
 }

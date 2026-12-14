@@ -12,6 +12,7 @@ import 'package:pre_ape/features/onboarding/wizard_widgets.dart';
 import 'package:pre_ape/features/web/web_download_stub.dart'
     if (dart.library.js_interop) 'package:pre_ape/features/web/web_download.dart';
 import 'package:pre_ape/features/widgets/energy_gauge.dart';
+import 'package:pre_ape/models/account.dart';
 import 'package:pre_ape/models/energy.dart';
 import 'package:pre_ape/models/survey.dart';
 import 'package:pre_ape/services/api_client.dart';
@@ -80,15 +81,36 @@ class Step6Results extends ConsumerWidget {
         ],
         const CenedSheetCard(),
         const SizedBox(height: AppSpacing.md),
+        FilledButton.icon(
+          key: const ValueKey('export_report_client'),
+          onPressed: result == null
+              ? null
+              : () => _exportReport(context, ref, forClient: true),
+          icon: const Icon(Icons.picture_as_pdf_outlined),
+          label: const Text('Report per il cliente (con il tuo logo)'),
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
         OutlinedButton.icon(
           key: const ValueKey('export_report'),
           onPressed: result == null ? null : () => _exportReport(context, ref),
           icon: const Icon(Icons.description_outlined),
-          label: const Text('Scarica report (HTML / PDF)'),
+          label: const Text('Report tecnico completo (con scheda CENED)'),
           style: OutlinedButton.styleFrom(
             padding: const EdgeInsets.symmetric(vertical: 14),
             side: const BorderSide(color: AppColors.border),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.xs),
+          child: Text(
+            'Si apre come pagina HTML: stampala in PDF dal browser. Logo e '
+            'dati dello studio si impostano da Account → Il mio studio.',
+            style: AppTextStyles.bodySmall,
           ),
         ),
         WizardNav(
@@ -99,10 +121,19 @@ class Step6Results extends ConsumerWidget {
     );
   }
 
-  Future<void> _exportReport(BuildContext context, WidgetRef ref) async {
+  Future<void> _exportReport(BuildContext context, WidgetRef ref,
+      {bool forClient = false}) async {
+    // Intestazione dello studio (best effort: il report esce comunque).
+    StudioProfile? studio;
+    try {
+      studio = await ref.read(apiClientProvider).getStudio();
+    } on ApiException {
+      studio = null;
+    }
+    if (!context.mounted) return;
     // Scheda CENED dei dati salvati (best effort: il report esce comunque).
     CenedSheet? cened;
-    if (ref.read(surveyProvider).data.surveyId != null) {
+    if (!forClient && ref.read(surveyProvider).data.surveyId != null) {
       try {
         cened = await loadCenedSheet(context, ref);
       } on ApiException {
@@ -111,11 +142,13 @@ class Step6Results extends ConsumerWidget {
     }
     if (!context.mounted) return;
     final survey = ref.read(surveyProvider).data;
-    final html = buildReportHtml(survey, cened: cened);
+    final html = buildReportHtml(survey,
+        cened: cened, studio: studio, forClient: forClient);
     final now = DateTime.now();
     final stamp =
         '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
-    final filename = 'PreAPE_${survey.result?.classe ?? 'rilievo'}_$stamp.html';
+    final filename =
+        'PreAPE_${forClient ? 'cliente_' : ''}${survey.result?.classe ?? 'rilievo'}_$stamp.html';
     try {
       downloadTextFile(filename, html, 'text/html;charset=utf-8');
       if (context.mounted) {

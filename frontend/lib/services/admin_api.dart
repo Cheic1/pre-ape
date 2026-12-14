@@ -13,6 +13,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../features/admin/admin_models.dart';
+import '../models/account.dart' show CenedCheck, FeedbackItem;
 import '../models/survey.dart'
     show CenedSheet, SurveyCreate, SurveyRead, SurveySummary;
 import 'api_client.dart';
@@ -103,6 +104,16 @@ class AdminApi {
   /// `GET /admin/surveys/{id}/cened-sheet` → scheda CENED di qualsiasi utente.
   Future<CenedSheet> getCenedSheet(String surveyId) async => CenedSheet.fromJson(
       _map(await _json('GET', '$_prefix/surveys/$surveyId/cened-sheet')));
+
+  /// `GET /admin/surveys/{id}/cened-check?format=` → controllo pre-export.
+  Future<CenedCheck> getCenedCheck(String surveyId, String format) async =>
+      CenedCheck.fromJson(_map(await _json('GET',
+          '$_prefix/surveys/$surveyId/cened-check?format=${Uri.encodeQueryComponent(format)}')));
+
+  /// `GET /admin/feedback` → segnalazioni inviate dall'app (più recenti prima).
+  Future<List<FeedbackItem>> listFeedback({int limit = 200}) async =>
+      _list(await _json('GET', '$_prefix/feedback?limit=$limit'),
+          FeedbackItem.fromJson);
 
   /// `GET /admin/surveys/{id}/cened-xml?format=2.0|1.2` → lo stesso .zip che
   /// scarica il proprietario.
@@ -291,6 +302,10 @@ class AdminSurveyClient extends ApiClient {
   Future<({Uint8List bytes, String filename})> downloadCenedXml(
           String surveyId, String format) =>
       admin.downloadCenedXml(surveyId, format);
+
+  @override
+  Future<CenedCheck> getCenedCheck(String surveyId, String format) =>
+      admin.getCenedCheck(surveyId, format);
 
   /// Un amministratore non crea sopralluoghi a nome di altri.
   @override

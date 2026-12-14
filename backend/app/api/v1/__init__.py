@@ -896,8 +896,9 @@ async def analyze_generator_photo(survey_id: str):
 
 
 # Sub-routers (imported last: they depend on get_db / get_current_user above).
-from app.api.v1 import admin, cened, documents  # noqa: E402
+from app.api.v1 import account, admin, cened, documents  # noqa: E402
 
 router.include_router(documents.router)
 router.include_router(admin.router)
 router.include_router(cened.router)
+router.include_router(account.router)
