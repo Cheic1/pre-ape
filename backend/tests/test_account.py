@@ -105,7 +105,7 @@ def test_cened_check_ready_with_complete_data(client, auth_a):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["ready"] is True and body["errors"] == [] and body["format"] == "1.2"
-    assert any("Strutture opache" in w["message"] for w in body["warnings"])
+    assert "strutture opache" in body["warnings"][0]["message"]
     r20 = client.get(f"/api/v1/surveys/{sid}/cened-check?format=2.0", headers=headers).json()
     assert r20["format"] == "2.0" and r20["ready"] is True
 
@@ -134,3 +134,29 @@ def test_cened_check_owner_only(client, auth_a):
     sid = create_survey(client, headers)
     other, _ = register_user(client, "other")
     assert client.get(f"/api/v1/surveys/{sid}/cened-check", headers=other).status_code == 404
+
+
+def test_cened_check_subalterno_and_surface(client, auth_a):
+    headers, _ = auth_a
+    unit = {**UNIT, "subalterno": None, "superficie_mq": 140}
+    sid = create_survey(client, headers, building=BUILDING, cadastral=[unit], square_meters=80)
+    body = client.get(f"/api/v1/surveys/{sid}/cened-check", headers=headers).json()
+    assert any("Subalterno mancante" in e["message"] for e in body["errors"])
+    assert any("molto diversa" in w["message"] for w in body["warnings"])
+
+
+def test_cened_check_heat_pump_and_pellet(client, auth_a):
+    headers, _ = auth_a
+    hp = {**BUILDING, "generatore": "pompa_calore_aria_acqua", "anno_generatore": 2020}
+    sid = create_survey(client, headers, building=hp, cadastral=[UNIT], square_meters=90)
+    msgs = [w["message"] for w in
+            client.get(f"/api/v1/surveys/{sid}/cened-check", headers=headers).json()["warnings"]]
+    assert any("COP" in m for m in msgs)
+    assert any("Anno di installazione del generatore: 2020" in m for m in msgs)
+
+    import io, zipfile
+    pellet = {**BUILDING, "generatore": "stufa_pellet"}
+    sid = create_survey(client, headers, building=pellet, cadastral=[UNIT], square_meters=90)
+    z = client.get(f"/api/v1/surveys/{sid}/cened-xml?format=1.2", headers=headers)
+    xml = zipfile.ZipFile(io.BytesIO(z.content)).read(zipfile.ZipFile(io.BytesIO(z.content)).namelist()[0]).decode()
+    assert "<combustibile>1</combustibile>" in xml

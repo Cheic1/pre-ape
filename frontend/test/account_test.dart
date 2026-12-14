@@ -87,6 +87,26 @@ void main() {
       expect(buildReportHtml(_survey()), isNot(contains('class="studio"')));
     });
 
+    test('report per il cliente senza sigle tecniche', () {
+      final html = buildReportHtml(_survey(), studio: studio, forClient: true);
+      expect(html, isNot(contains('EPgl')));
+      expect(html, isNot(contains('Rapporto (scala')));
+      expect(html, contains('Documento predisposto da Studio &lt;Rossi&gt;'));
+    });
+
+    test('fotovoltaico 0 = No; copertura nascosta al piano intermedio', () {
+      final data = _survey()
+        ..building = {
+          'tipologia': 'appartamento',
+          'piano': 'intermedio',
+          'copertura': 'terrazzo',
+          'fotovoltaico_kwp': 0.0,
+        };
+      final html = buildReportHtml(data);
+      expect(html, isNot(contains('0,0 kWp')));
+      expect(html, isNot(contains('<td>Copertura</td>')));
+    });
+
     test('logo non immagine ignorato', () {
       final html = buildReportHtml(_survey(),
           studio: const StudioProfile(

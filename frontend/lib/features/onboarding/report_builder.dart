@@ -117,6 +117,12 @@ String buildReportHtml(SurveyData s,
   ].join('\n');
 
   final isFlat = b['tipologia'] == null || b['tipologia'] == 'appartamento';
+  // Appartamento: copertura solo all'ultimo piano, pavimento solo al piano
+  // terra (come nel calcolo); negli altri casi le righe sarebbero fuorvianti.
+  final piano = b['piano'];
+  final hasRoof = !isFlat || piano == null || piano == 'ultimo' || piano == 'unico';
+  final hasFloor = !isFlat || piano == null || piano == 'terra' || piano == 'unico';
+  final pv = (b['fotovoltaico_kwp'] as num?) ?? 0;
 
   return '''<!DOCTYPE html>
 <html lang="it">
@@ -185,7 +191,7 @@ String buildReportHtml(SurveyData s,
   <h1>${forClient ? 'Valutazione energetica preliminare' : 'Pre-APE – Valutazione energetica preliminare'}</h1>
   <div class="sub">Sopralluogo del $date${s.title != null && s.title!.isNotEmpty ? ' · ${_esc(s.title)}' : ''}</div>
 
-  ${r == null ? '<p>Stima non disponibile.</p>' : _summary(r)}
+  ${r == null ? '<p>Stima non disponibile.</p>' : forClient ? _clientSummary(r) : _summary(r)}
 
   <h2>Pratica</h2>
   <table class="kv">
@@ -216,15 +222,15 @@ String buildReportHtml(SurveyData s,
     ${opt('muratura', 'Muratura')}
     ${opt('spessore_muri', 'Spessore muri')}
     ${opt('isolamento_pareti_cm', 'Isolamento pareti')}
-    ${b['copertura'] != null ? opt('copertura', 'Copertura') : ''}
-    ${b['isolamento_copertura_cm'] != null ? opt('isolamento_copertura_cm', 'Isolamento copertura') : ''}
-    ${b['pavimento'] != null ? opt('pavimento', 'Pavimento verso') : ''}
-    ${b['isolamento_pavimento_cm'] != null ? opt('isolamento_pavimento_cm', 'Isolamento pavimento') : ''}
+    ${b['copertura'] != null && hasRoof ? opt('copertura', 'Copertura') : ''}
+    ${b['isolamento_copertura_cm'] != null && hasRoof ? opt('isolamento_copertura_cm', 'Isolamento copertura') : ''}
+    ${b['pavimento'] != null && hasFloor ? opt('pavimento', 'Pavimento verso') : ''}
+    ${b['isolamento_pavimento_cm'] != null && hasFloor ? opt('isolamento_pavimento_cm', 'Isolamento pavimento') : ''}
     ${opt('telaio', 'Telaio')}
     ${opt('vetro', 'Vetro')}
     ${numRow('superficie_finestrata', 'Superficie finestrata', 'm²')}
   </table>
-  ${r == null ? '' : _envelope(r)}
+  ${r == null || forClient ? '' : _envelope(r)}
 
   <h2>Impianti</h2>
   <table class="kv">
@@ -239,12 +245,12 @@ String buildReportHtml(SurveyData s,
     ${_row('Solare termico', b['solare_termico'] == true ? 'Sì' : 'No')}
     ${opt('raffrescamento', 'Raffrescamento')}
     ${opt('vmc', 'Ventilazione')}
-    ${_row('Fotovoltaico', b['fotovoltaico_kwp'] == null ? 'No' : '${_n(b['fotovoltaico_kwp'], 1)} kWp')}
+    ${_row('Fotovoltaico', pv <= 0 ? 'No' : '${_n(pv, 1)} kWp')}
     ${r == null || forClient ? '' : _row('Rendimento globale riscaldamento', _n(r.impianto['eta_h_globale'], 2))}
   </table>
 
   ${r == null ? '' : _consumption(r)}
-  ${r == null ? '' : _improvements(r)}
+  ${r == null ? '' : _improvements(r, forClient: forClient)}
   ${r == null || r.assunzioni.isEmpty ? '' : forClient ? _assumedNote : _assumptions(r)}
   ${cened == null || forClient ? '' : _cened(cened)}
 
@@ -258,7 +264,7 @@ String buildReportHtml(SurveyData s,
 
   <div class="footer">
     ${_esc(r?.metodo ?? '')}<br>
-    Documento generato da Pre-APE – stima preliminare ai fini del sopralluogo.
+    ${forClient && studio?.studioNome != null ? 'Documento predisposto da ${_esc(studio!.studioNome)} con Pre-APE' : 'Documento generato da Pre-APE'} – stima preliminare ai fini del sopralluogo.
     Non sostituisce l'attestato di prestazione energetica (APE) ai sensi del
     D.Lgs. 192/2005 e del DM 26/06/2015, che va redatto da un soggetto
     certificatore abilitato con software conforme alle UNI/TS 11300.
@@ -334,12 +340,13 @@ String _consumption(EnergyResult r) => '''
   </table>
   <p class="note">Uso convenzionale (20 °C, periodo di riscaldamento di legge) e prezzi medi indicativi: i consumi reali dipendono dalle abitudini.</p>''';
 
-String _improvements(EnergyResult r) {
+String _improvements(EnergyResult r, {bool forClient = false}) {
   if (r.interventi.isEmpty) return '';
+  if (forClient) return _clientImprovements(r);
   return '''
   <h2>Interventi migliorativi raccomandati</h2>
   <table>
-    <tr><th>Intervento</th><th class="num">Classe</th><th class="num">−EP</th><th class="num">Risparmio/anno</th><th class="num">Costo indicativo</th><th class="num">Incentivo</th><th class="num">Rientro</th><th class="num">Rientro con incentivo</th></tr>
+    <tr><th>Intervento</th><th class="num">Classe dopo</th><th class="num">Riduzione consumi</th><th class="num">Risparmio/anno</th><th class="num">Costo indicativo</th><th class="num">Incentivo</th><th class="num">Rientro</th><th class="num">Rientro con incentivo</th></tr>
     ${r.interventi.map((i) => '<tr${i.isGlobal ? ' style="font-weight:700"' : ''}><td>${_esc(i.intervento)}</td><td class="num"><span class="badge" style="background:${_classColors[i.classe] ?? '#667085'}">${_esc(i.classe)}</span></td><td class="num">${_n(i.riduzioneEpPct)}%</td><td class="num">${_eur(i.risparmioAnnuoEur)}</td><td class="num">${_eur(i.investimentoEur)}</td><td class="num">${i.hasIncentive ? _eur(i.incentivoEur) : '—'}</td><td class="num">${i.tempoRitornoAnni == null ? '—' : '${_n(i.tempoRitornoAnni)} anni'}</td><td class="num">${i.tempoRitornoNettoAnni == null ? (i.hasIncentive ? '&gt; 15 anni' : '—') : '${_n(i.tempoRitornoNettoAnni, 1)} anni'}</td></tr>').join('\n    ')}
   </table>
   <p class="note">Costi parametrici indicativi (IVA inclusa), da verificare con preventivi. «Rientro» è al lordo degli incentivi; «Rientro con incentivo» somma al risparmio le rate annuali della detrazione.${r.noteIncentivi == null ? '' : ' ${_esc(r.noteIncentivi!)}'}</p>''';
@@ -414,3 +421,40 @@ const _assumedNote = '<p class="note">Alcuni dati non rilevati durante il '
 String _notes(String? notes) => '''
   <h2>Note del tecnico</h2>
   <p class="notes">${_esc(notes)}</p>''';
+
+/// Riepilogo per il cliente: classe, spesa e CO₂ in parole semplici, senza
+/// le sigle tecniche (EPgl,nren, rapporto con l'edificio di riferimento…).
+String _clientSummary(EnergyResult r) {
+  final color = _classColors[r.classe] ?? '#667085';
+  final scale = [
+    for (final c in _classColors.entries)
+      '<div class="${c.key == r.classe ? 'on' : ''}" style="background:${c.value};'
+          'width:${35 + 6.5 * _classColors.keys.toList().indexOf(c.key)}%">${c.key}</div>',
+  ].join();
+  return '''
+  <div class="grid">
+    <div>
+      <div style="color:#667085;font-size:13px">Classe energetica stimata</div>
+      <div class="big" style="color:$color">${_esc(r.classe)}</div>
+      <p class="note">Su una scala da A4 (la migliore) a G (la peggiore). È una
+      stima preliminare fatta durante il sopralluogo: la classe ufficiale è
+      quella dell'attestato (APE).</p>
+    </div>
+    <div class="scale">$scale</div>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><b>${_eur(r.costoAnnuoEur)}</b><span>spesa stimata all'anno per riscaldamento, acqua calda e impianti</span></div>
+    <div class="kpi"><b>${_n(r.co2KgAnno / 1000, 1)} t</b><span>di CO₂ emesse all'anno</span></div>
+  </div>''';
+}
+
+String _clientImprovements(EnergyResult r) => '''
+  <h2>Interventi che migliorerebbero la casa</h2>
+  <table>
+    <tr><th>Intervento</th><th class="num">Classe dopo l'intervento</th><th class="num">Risparmio all'anno</th><th class="num">Costo indicativo</th><th class="num">Detrazione fiscale</th><th class="num">Si ripaga in</th></tr>
+    ${r.interventi.map((i) => '<tr${i.isGlobal ? ' style="font-weight:700"' : ''}><td>${_esc(i.intervento)}</td><td class="num"><span class="badge" style="background:${_classColors[i.classe] ?? '#667085'}">${_esc(i.classe)}</span></td><td class="num">${_eur(i.risparmioAnnuoEur)}</td><td class="num">${_eur(i.investimentoEur)}</td><td class="num">${i.hasIncentive ? _eur(i.incentivoEur) : '—'}</td><td class="num">${(i.tempoRitornoNettoAnni ?? i.tempoRitornoAnni) == null ? 'oltre 15 anni' : 'circa ${_n(i.tempoRitornoNettoAnni ?? i.tempoRitornoAnni)} anni'}</td></tr>').join('\n    ')}
+  </table>
+  <p class="note">Costi indicativi IVA inclusa, da confermare con preventivi. Gli
+  interventi sulle parti comuni (cappotto, facciata, copertura di un condominio)
+  richiedono la delibera dell'assemblea. La detrazione dipende dalla situazione
+  fiscale di chi paga e dalle regole in vigore.</p>''';

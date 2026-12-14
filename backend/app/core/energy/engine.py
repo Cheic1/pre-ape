@@ -76,6 +76,13 @@ ORIENT_SUMMER = {"sud": 1.0, "est_ovest": 1.2, "nord": 0.75, "misto": 1.0}
 # Fabbisogno ideale di raffrescamento di un alloggio tipo, kWh/(m² anno)
 COOLING_BASE = {"A": 32, "B": 28, "C": 24, "D": 18, "E": 12, "F": 6}
 PV_YIELD = {"A": 1450, "B": 1420, "C": 1380, "D": 1320, "E": 1220, "F": 1150}
+# Valore economico della produzione FV non usata dagli impianti dell'edificio:
+# una parte copre gli altri consumi elettrici di casa (elettrodomestici, luci:
+# non sono nel bilancio EP) al prezzo dell'elettricità, il resto è immesso in
+# rete e valorizzato col ritiro dedicato. Valori indicativi.
+PV_HOUSEHOLD_SHARE = 0.30
+PV_HOUSEHOLD_MAX_KWH = 1500.0
+PRICE_PV_EXPORT = 0.10
 PV_WINTER_SHARE = {"A": 0.25, "B": 0.27, "C": 0.30, "D": 0.33, "E": 0.36, "F": 0.38}
 SOLAR_THERMAL_SHARE = {"A": 0.65, "B": 0.62, "C": 0.58, "D": 0.55, "E": 0.50, "F": 0.45}
 PDC_ZONE_ADJ = {"A": 0.3, "B": 0.3, "C": 0.2, "D": 0.0, "E": -0.2, "F": -0.5}
@@ -737,6 +744,11 @@ def _evaluate(r: Resolved) -> dict:
         })
         cost += billed * PRICE[carrier]
         co2 += billed * CO2[carrier]
+    # Il resto della produzione FV: altri usi di casa + immissione in rete.
+    pv_rest = max(pv_prod - pv_used, 0.0)
+    pv_household = min(pv_rest * PV_HOUSEHOLD_SHARE, PV_HOUSEHOLD_MAX_KWH)
+    pv_export = pv_rest - pv_household
+    pv_credit = pv_household * PRICE["elettricita"] + pv_export * PRICE_PV_EXPORT
 
     return {
         "geo": geo, "env": env, "heat": heat, "ratio": ratio,
@@ -761,8 +773,13 @@ def _evaluate(r: Resolved) -> dict:
         "winter_quality": winter_quality,
         "consumption": consumption,
         "cost": cost,
+        # spesa al netto del valore della produzione FV non autoconsumata
+        # dagli impianti: è il confronto usato per i risparmi degli interventi
+        "cost_net": cost - pv_credit,
         "co2": co2,
-        "pv": {"produzione_kwh": round(pv_prod), "autoconsumo_kwh": round(pv_used)},
+        "pv": {"produzione_kwh": round(pv_prod), "autoconsumo_kwh": round(pv_used),
+               "altri_usi_kwh": round(pv_household), "immessa_kwh": round(pv_export),
+               "valore_eur": round(pv_credit)},
         "system": {
             "eta_h_u": round(eta_u, 3),
             "eta_h_gn": round(eta_gn, 2),
@@ -803,7 +820,8 @@ def _economics(invest: float, incentive: float, saving_eur: float) -> dict:
     return {
         "incentivo_eur": int(round(incentive, -1)),
         "incentivo_tipo": INCENTIVE_LABEL if incentive > 0 else None,
-        "investimento_netto_eur": int(round(invest - incentive, -2)),
+        # stessi arrotondamenti delle colonne mostrate: netto = investimento − incentivo
+        "investimento_netto_eur": int(round(invest, -2)) - int(round(incentive, -1)),
         "tempo_ritorno_netto_anni": payback if saving_eur > 50 else None,
         "flusso_cassa_cumulato": [round(v) for v in flow],
     }
@@ -860,13 +878,13 @@ def _improvements(r: Resolved, base: dict, *, abitazione_principale: bool = True
                         replace(r, solare_termico=True), COST_SOLAR_THERMAL))
 
     out: List[dict] = []
-    base_ep, base_cost = base["ep"]["gl_nren"], base["cost"]
+    base_ep, base_cost = base["ep"]["gl_nren"], base["cost_net"]
     for key, label, variant, invest in options:
         res = _evaluate(variant)
         saving_ep = base_ep - res["ep"]["gl_nren"]
         if saving_ep <= 0.5:
             continue
-        saving_eur = base_cost - res["cost"]
+        saving_eur = base_cost - res["cost_net"]
         invest = int(round(invest, -2))
         incentive = _incentive(key, invest, rate)
         out.append({
@@ -899,7 +917,7 @@ def _improvements(r: Resolved, base: dict, *, abitazione_principale: bool = True
             chosen.append(_SHORT_LABEL.get(o["codice"], o["codice"].replace("_", " ")))
         res = _evaluate(combo)
         saving_ep = base_ep - res["ep"]["gl_nren"]
-        saving_eur = base_cost - res["cost"]
+        saving_eur = base_cost - res["cost_net"]
         out.append({
             "codice": "riqualificazione_globale",
             "intervento": "Riqualificazione completa (" + ", ".join(chosen) + ")",

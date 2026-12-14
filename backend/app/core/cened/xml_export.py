@@ -433,6 +433,7 @@ REGOLAZIONE_12 = {
     "climatica_valvole": ("Climatica+ambiente con regolatore", "P banda prop. 2 Gradi C"),
 }
 COMBUSTIBILE_12 = {"metano": "1"}
+_HEAT_PUMPS = ("pompa_calore_aria_acqua", "pompa_calore_geotermica", "split_aria_aria")
 
 
 def _no_storage() -> Spec:
@@ -498,7 +499,12 @@ def _zona_12(x: _Data, hu: _Unit) -> Spec:
 
 def _generatore_12(x: _Data) -> Spec:
     r = x.r
-    comb = COMBUSTIBILE_12.get(r.combustibile, "") if r.generatore.startswith("caldaia") else ""
+    if r.generatore.startswith("caldaia_biomassa") or r.generatore in ("stufa_pellet", "stufa_legna"):
+        comb = "1"  # stesso codice biomassa del generatore a biomassa (vedi caldaia_biomassa)
+    elif r.generatore.startswith("caldaia"):
+        comb = COMBUSTIBILE_12.get(r.combustibile, "")
+    else:
+        comb = ""
     power = _num(x.power_kw) if x.power_kw else ""
     desc = r.generatore.replace("_", " ")
     head = [("codice_generatore", "1"), ("indice", "1"), ("descrizione", desc), ("combustibile", comb)]
@@ -560,8 +566,20 @@ def build_cened_xml_12(survey) -> CenedXml:
     if not x.power_kw:
         x.missing.append("Potenza nominale del generatore")
     term_text = TERMINALE_12.get(r.terminali, "")
-    if not term_text:
+    if r.terminali == "radiatori" and not (x.b.isolamento_pareti_cm or 0):
+        # il testo CENED certo è solo «parete esterna isolata»: senza isolamento
+        # meglio lasciarlo scegliere al tecnico che scrivere un dato sbagliato
+        term_text = ""
+        x.missing.append("Terminali di emissione: radiatori su parete esterna non isolata "
+                         "(scegliere in CENED)")
+    elif not term_text:
         x.missing.append(f"Terminali di emissione: {r.terminali} (da inserire in CENED)")
+    if r.generatore in _HEAT_PUMPS:
+        x.missing.append("COP mensili e potenza elettrica della pompa di calore "
+                         "(dalla scheda tecnica, da inserire in CENED)")
+    if r.generatore not in ("caldaia_biomassa", "stufa_pellet", "stufa_legna") and x.b.anno_generatore:
+        x.missing.append(f"Anno di installazione del generatore: {x.b.anno_generatore} "
+                         "(da inserire in CENED)")
     regol, caratt = REGOLAZIONE_12[r.regolazione]
     x.missing.append("Strutture opache e serramenti (stratigrafie, superfici, esposizioni)")
     x.missing.append("Rendimenti, distribuzione, accumuli e risultati (calcolati da CENED)")

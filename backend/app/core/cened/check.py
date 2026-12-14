@@ -65,11 +65,23 @@ def check_cened(survey, format: Literal["2.0", "1.2"] = "1.2") -> CenedCheck:
                 message="Nessuna unità climatizzata: le categorie catastali indicate non sono "
                         "residenziali (A/1…A/9, A/11), quindi non c'è nulla da esportare."))
         for u in units:
-            if (u.foglio or u.particella) and not u.subalterno:
-                warnings.append(CheckItem(
+            if (u.foglio or u.particella) and not u.subalterno and _is_heated(u.categoria):
+                errors.append(CheckItem(
                     field="cadastral",
                     message=f"Subalterno mancante per foglio {u.foglio or '?'} "
-                            f"particella {u.particella or '?'}."))
+                            f"particella {u.particella or '?'}: CENED lo usa per la zona termica."))
+        heated_area = sum(u.superficie_mq or 0 for u in units if _is_heated(u.categoria))
+        surveyed = getattr(survey, "square_meters", None)
+        if heated_area and not surveyed:
+            warnings.append(CheckItem(
+                field="square_meters",
+                message=f"Superficie utile non rilevata: la stima usa un valore tipico, "
+                        f"mentre il catasto indica {heated_area:g} m²."))
+        elif heated_area and surveyed and abs(surveyed - heated_area) / heated_area > 0.2:
+            warnings.append(CheckItem(
+                field="square_meters",
+                message=f"Superficie rilevata {surveyed:g} m² molto diversa da quella catastale "
+                        f"delle unità climatizzate ({heated_area:g} m²): verificala."))
 
     if getattr(survey, "energy_result", None) is None:
         errors.append(CheckItem(
@@ -96,4 +108,10 @@ def check_cened(survey, format: Literal["2.0", "1.2"] = "1.2") -> CenedCheck:
             seen.add(text)
             warnings.append(CheckItem(message=f"Non esportato, da inserire in CENED: {text}"))
 
+    # Il file è sempre uno schema da completare: lo diciamo per primo.
+    warnings.insert(0, CheckItem(
+        message="Il file contiene dati generali, catasto, zona e generatore: strutture "
+                "opache e serramenti vanno completati in CENED."))
+    warnings = [w for w in warnings if not w.message.startswith(
+        "Non esportato, da inserire in CENED: Strutture opache")]
     return CenedCheck(ready=not errors, format=format, errors=errors, warnings=warnings)

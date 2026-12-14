@@ -9,7 +9,7 @@ import 'package:pre_ape/core/constants/app_text_styles.dart';
 import 'package:pre_ape/features/auth/auth_provider.dart';
 import 'package:pre_ape/services/api_client.dart';
 
-const appVersion = '1.2.0';
+const appVersion = '1.1.0+dev';
 
 /// Apre il dialogo; restituisce true se la segnalazione è stata inviata.
 Future<bool> showFeedbackDialog(
