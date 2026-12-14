@@ -51,7 +51,8 @@ LABELS: Dict[str, str] = {
     "acs": "Acqua calda sanitaria", "solare_termico": "Solare termico",
     "raffrescamento": "Raffrescamento", "fotovoltaico_kwp": "Fotovoltaico (kWp)",
     "vmc": "Ventilazione", "square_meters": "Superficie utile (m²)",
-    "avg_height": "Altezza netta (m)",
+    "avg_height": "Altezza netta (m)", "superficie_finestrata": "Superficie finestrata (m²)",
+    "zona_climatica": "Zona climatica",
 }
 
 # --- numeri detti a parole ---------------------------------------------------
@@ -128,6 +129,7 @@ def _words_to_digits(t: str) -> str:
     parts = re.split(r"([a-z]+)", t)
     out: List[str] = []
     last: Optional[int] = None  # indice in out dell'ultimo numero a parole
+    round_end = False  # l'ultimo numero finisce con «cento»/«mila»/«mille»
     for i, part in enumerate(parts):
         if i % 2 == 0:  # separatore
             out.append(part)
@@ -139,6 +141,7 @@ def _words_to_digits(t: str) -> str:
             if 2 <= prev < 1000 or (part == "mille" and prev == 1):
                 out[last] = str(prev * 1000)
                 out.pop()
+                round_end = True
                 continue
         if v is None:
             out.append(part)
@@ -147,7 +150,8 @@ def _words_to_digits(t: str) -> str:
             continue
         if adjacent:
             prev = int(out[last])
-            if 0 < v < _low_place(prev):
+            # «duemila tre» = 2003, ma «duemilaventi tre chilowatt» = 2020 e 3
+            if 0 < v < _low_place(prev) and (v >= 10 or round_end):
                 out[last] = str(prev + v)
                 out.pop()
                 continue
@@ -162,6 +166,7 @@ def _words_to_digits(t: str) -> str:
             continue
         out.append(str(v))
         last = len(out) - 1
+        round_end = bool(re.search(r"(?:cento|mila|mille)$", part))
     return "".join(out)
 
 
@@ -195,6 +200,7 @@ def _norm(text: str) -> str:
     t = unicodedata.normalize("NFKD", t)
     t = "".join(c for c in t if not unicodedata.combining(c))
     t = t.replace("°", " ")
+    t = re.sub(r"\.{2,}|…", " ", t)  # puntini = pausa, non fine frase
     t = re.sub(r"\s+", " ", t)
     for pat, rep in _REPLACE:
         t = re.sub(pat, rep, t)
@@ -209,7 +215,9 @@ def _num(s: str) -> float:
 
 _NEG = re.compile(r"\b(?:non|senza|niente|nessun[oa]?|privo|priva|mancano|manca|tolt[oiae]|eliminat[oiae])\b")
 _NEG_AFTER = re.compile(
-    r"^[\s,]*(?:no\b|assent[ei]\b|non (?:c'e|ce|presente|present\w*|funzion\w*|piu\b|usat\w*|utilizzat\w*)"
+    r"^(?:(?:\s+(?:a |di |da |in |del |a gas )?[\w']+){0,4}?[\s,]+(?:dismess\w*|rimoss\w*|sostituit\w*"
+    r"|smantellat\w*|non (?:piu|funzionant\w*|usat\w*|utilizzat\w*)\b|fuori uso|in disuso|guast\w*))"
+    r"|^[\s,]*(?:no\b|assent[ei]\b|non (?:c'e|ce|presente|present\w*|funzion\w*|piu\b|usat\w*|utilizzat\w*)"
     r"|dismess\w*|rimoss\w*|sostituit\w*|smantellat\w*|spent[oaie]\b|fuori uso|in disuso|guast\w*)")
 _CUT = {"e", "ma", "con", "pero", "mentre", "invece", "ed", "ora", "adesso", "oggi", "poi"}
 
@@ -270,6 +278,9 @@ _NOT_COMUNE = {
     "fontana", "castello", "torre", "chiesa", "riva", "terra", "vetro", "legno", "ferro",
     "pietra", "mattoni", "cantina", "garage", "zona", "clima", "luce", "porte", "molino",
     "mulino", "isola", "marina", "corte", "pieve", "badia", "rocca", "sala", "cucina",
+    "potenza", "superficie", "anno", "caldaia", "termosifoni", "radiatori", "vetri", "infissi",
+    "serramenti", "tetto", "solaio", "copertura", "impianto", "metano", "gasolio", "pellet",
+    "condominio", "palazzina", "piani", "altezza", "spessore", "cappotto", "zona", "esposizione",
 }
 _ADDRESS = re.compile(r"\b(?:via|viale|piazza|piazzale|corso|largo|vicolo|strada|localita|loc\.|frazione|fraz\.)\s*$", re.I)
 
@@ -287,9 +298,17 @@ def _comune(p: Proposal, text: str) -> None:
     for m in _PLACE.finditer(text or ""):
         words = re.split(r"\s+", m.group(1).strip(" ,.;"))
         prov = prov_after(m.end())
-        for n in range(len(words), 0, -1):
-            cand = " ".join(words[:n]).strip(" ,.;")
-            found = climate.find(cand, prov)
+        cands = [" ".join(words[:n]).strip(" ,.;") for n in range(len(words), 0, -1)]
+        for i, cand in enumerate(cands * 2):
+            if i < len(cands):
+                found = climate.find(cand, prov)
+            elif len(cand) >= 4 and " " not in cand:
+                key = _norm_plain(cand) + " "
+                pref = [c for c in climate.search(cand, 20) if _norm_plain(c.nome).startswith(key)
+                        and (prov is None or c.provincia == prov)]
+                found = pref[0] if len(pref) == 1 else None  # «Gravedona» → Gravedona ed Uniti
+            else:
+                found = None
             if found is not None:
                 p.building["comune"] = found.nome
                 p.building["provincia"] = found.provincia
@@ -304,6 +323,9 @@ def _comune(p: Proposal, text: str) -> None:
             cand = " ".join(words[:n]).strip(" ,.;")
             if n == 1 and _norm_plain(cand) in _NOT_COMUNE:
                 continue
+            after = text[m.start() + len(cand):m.start() + len(cand) + 2]
+            if after.strip() and not re.match(r"\s?[.,;:!?(]", after):
+                continue  # «Potenza ventiquattro chilowatt» non è il comune di Potenza
             found = climate.find(cand, prov_after(m.start() + len(cand)))
             if found is not None:
                 p.building["comune"] = found.nome
@@ -321,7 +343,7 @@ def _norm_plain(s: str) -> str:
 
 _GEN_RULES: List[Tuple[str, str]] = [
     (r"pompa di calore[^.;,]{0,20}geotermic\w*|geotermi\w*", "pompa_calore_geotermica"),
-    (r"(?:pompa di calore|climatizzator\w*|condizionator\w*)[^.;,]{0,15}aria[- /]?aria"
+    (r"(?:(?:pompa di calore|climatizzator\w*|condizionator\w*|\bsplit\b)[^.;,]{0,15})?\baria[- /]?aria\b"
      r"|\bsplit\b[^.;,]{0,15}(?:anche )?(?:per|in) (?:il )?riscald\w*"
      r"|riscalda\w* (?:solo )?con (?:gli )?split|solo split|climatizzatori? per (?:il )?riscaldamento",
      "split_aria_aria"),
@@ -338,7 +360,7 @@ _GEN_RULES: List[Tuple[str, str]] = [
 _INTEGR = re.compile(
     r"integrazion\w*|integrativ\w*|in aggiunta|di supporto|ausiliari\w*|d'appoggio|di appoggio"
     r"|come appoggio|di soccorso|\bin (?:cucina|bagno|soggiorno|salotto|taverna|camera|sala|mansarda)\b"
-    r"|\banche\b|occasional\w*|ogni tanto|saltuari\w*|qualche volta|\d{1,2} ?%")
+    r"|\banche\b|occasional\w*|ogni tanto|saltuari\w*|qualche volta")
 _ACS_ONLY = re.compile(r"^[\s,]*(?:solo |dedicat\w* |)(?:per |a )(?:l'|la )?\s?(?:acqua calda|acs|sanitari)")
 _INTEGRATION_OK = set(get_args(get_args(BuildingInputs.model_fields["generatore_integrazione"].annotation)[0]))
 
@@ -369,6 +391,11 @@ def _generators(p: Proposal, t: str) -> None:
                                                 or re.search(r"(?:scaldacqua|boiler|scaldabagno)\w* (?:a )?$", pre))):
                 blocked.append((m.start(), m.end()))
                 continue
+            if value == "caldaia_tradizionale" and (
+                    any(x.value.startswith("caldaia") for x in mentions)
+                    or re.search(r"(?:acqua calda|acs|sanitari\w*)[^.;]{0,20}$", pre)
+                    or re.search(r"(?:stessa|della|dalla|nella|alla) $", pre)):
+                continue  # «acqua calda dalla stessa caldaia»: è sempre lei
             if _negated(t, m.start(), m.end()):
                 # «caldaia non a condensazione»: la negazione dentro la frase
                 # esclude solo la variante, non la caldaia
@@ -395,7 +422,9 @@ def _generators(p: Proposal, t: str) -> None:
     if second is not None and second.value in _INTEGRATION_OK:
         p.building["generatore_integrazione"] = second.value
         p.evidence["generatore_integrazione"] = (second.text + second.ctx).strip(" ,")
-        q = re.search(r"(\d{1,2}) ?%", second.ctx)
+        sent_end = min([j for j in (t.find(c, second.start) for c in ".;") if j != -1] + [len(t)])
+        q = (re.search(r"(\d{1,2}) ?%", second.ctx)
+             or re.search(r"(\d{1,2}) ?%", t[min(main.start, second.start):sent_end]))
         if q and 5 <= int(q.group(1)) <= 80:
             p.building["quota_integrazione_pct"] = int(q.group(1))
             p.evidence["quota_integrazione_pct"] = q.group(0)
@@ -404,9 +433,9 @@ def _generators(p: Proposal, t: str) -> None:
                             "che copre, ad esempio «al 20 per cento» (altrimenti si usa il 30%).")
     # anno e combustibile del generatore principale (nella stessa frase)
     near = t[main.start:main.start + len(main.text) + 45]
-    near = re.split(r"[.;]", near)[0]
+    near = re.split(r"[.;,]", near)[0]
     y = re.search(r"\b(?:del |dal |nel |anno |installat\w* nel |)(19[5-9]\d|20\d\d)\b", near)
-    if y:
+    if y and not re.search(r"costrui|edificat|realizzat|casa|villett|edificio", near[:y.start()]):
         p.building["anno_generatore"] = int(y.group(1))
         p.evidence["anno_generatore"] = (main.text + near[len(main.text):y.end()]).strip()
     fuel = {"stufa_pellet": "pellet", "stufa_legna": "legna"}.get(main.value)
@@ -425,21 +454,90 @@ def parse_rules(text: str) -> Proposal:
     """Riconoscimento a regole, con le correzioni a voce («dodici metri quadri,
     no scusa, cento»): ogni tratto dopo una correzione sostituisce i valori
     detti prima per gli stessi campi."""
-    segments = [s for s in _CORRECTION.split(text or "") if s and s.strip(" ,.;")]
+    segments: List[str] = []
+    for seg in _CORRECTION.split(text or ""):
+        if seg and seg.strip(" ,.;"):
+            segments.extend(_weak_split(seg))
     if len(segments) <= 1:
-        return _parse_segment(text)
+        return _cleanup(_parse_segment(text))
     p = _parse_segment(segments[0])
+    prev_text = segments[0]
     for seg in segments[1:]:
-        q = _parse_segment(seg)
+        q = _correction_proposal(prev_text, seg)
+        changed = False
         for src, dst in ((q.building, p.building), (q.survey, p.survey)):
             for k, v in src.items():
                 if k in dst and dst[k] != v:
                     p.avvisi.append(f"Correzione: {LABELS.get(k, k)} {_fmt(v)} al posto di {_fmt(dst[k])}.")
+                    changed = True
                 dst[k] = v
                 if k in q.evidence:
                     p.evidence[k] = q.evidence[k]
+        if not changed and (q.building or q.survey) and not any(a.startswith("Correzione") for a in p.avvisi):
+            p.avvisi.append(f"Correzione riconosciuta («{seg.strip(' ,.;')[:40]}»): controlla il valore.")
         p.avvisi.extend(a for a in q.avvisi if a not in p.avvisi)
+        prev_text = seg
+    return _cleanup(p)
+
+
+_WEAK_NO = re.compile(r"[\s,]+no[\s,]+", re.I)
+
+
+def _weak_split(seg: str) -> List[str]:
+    """«tre piani no due piani», «Clusone, no, a Treviglio»: il «no» è una
+    correzione solo se il tratto dopo parla dello stesso campo di quello prima."""
+    parts = _WEAK_NO.split(seg)
+    out = [parts[0]]
+    for part in parts[1:]:
+        left = _parse_segment(re.split(r"[.;]", out[-1])[-1] or out[-1])
+        right = _correction_proposal(out[-1], part)
+        lk = set(left.building) | set(left.survey)
+        rk = set(right.building) | set(right.survey)
+        if rk and lk & rk:
+            out.append(part)
+        else:
+            out[-1] = out[-1] + " no, " + part
+    return out
+
+
+def _last_clause(text: str) -> str:
+    return re.split(r"[.;,]", text.rstrip(" ,.;:"))[-1]
+
+
+def _correction_proposal(prev: str, seg: str) -> Proposal:
+    """Il tratto dopo «no scusa»: da solo («cento metri quadri») o, se è breve
+    («cento», «in legno»), al posto delle ultime parole della frase precedente."""
+    q = _parse_segment(seg)
+    if q.building or q.survey:
+        return q
+    clause = _last_clause(prev).strip()
+    seg_n = _norm(seg).strip(" ,.;")
+    if re.fullmatch(r"\d+(?:[.,]\d+)?", seg_n):  # solo un numero: sostituisce l'ultimo numero
+        tn = _norm(clause)
+        nums = list(re.finditer(r"\d+(?:[.,]\d+)?", tn))
+        if nums:
+            last = nums[-1]
+            r = _parse_segment_norm(tn[:last.start()] + seg_n + tn[last.end():], clause)
+            if r.building or r.survey:
+                return r
+        return q
+    words = clause.split()
+    for k in range(1, min(4, len(words)) + 1):
+        r = _parse_segment(" ".join(words[:-k] + [seg.strip(" ,.;")]))
+        if r.building or r.survey:
+            return r
+    return q
+
+
+def _cleanup(p: Proposal) -> Proposal:
+    if p.building.get("generatore") in _NO_FUEL:
+        p.building.pop("combustibile", None)
+        p.evidence.pop("combustibile", None)
     return p
+
+
+_NO_FUEL = ("pompa_calore_aria_acqua", "pompa_calore_geotermica", "split_aria_aria",
+            "radiatori_elettrici", "teleriscaldamento")
 
 
 _CORRECTION = re.compile(
@@ -457,11 +555,18 @@ def _fmt(v: Any) -> str:
 
 def _parse_segment(text: str) -> Proposal:
     """Riconoscimento a regole: prudente, prende solo frasi esplicite."""
-    t = _norm(text)
+    return _parse_segment_norm(_norm(text), text)
+
+
+def _parse_segment_norm(t: str, text: str) -> Proposal:
     p = Proposal()
     _comune(p, text)
 
     # --- superficie, altezza
+    m = re.search(NUM + r" ?mq (?:di |delle )?(?:finestr\w*|vetrat\w*|serrament\w*|infissi|superficie finestrata)", t)
+    if m:
+        _set(p, "superficie_finestrata", _num(m.group(1)), m)
+        t = t[:m.start()] + " " * (m.end() - m.start()) + t[m.end():]
     _first(p, t, "square_meters", [
         (NUM + r" ?mq\b", lambda m: _num(m.group(1))),
         (r"superficie (?:utile |calpestabile |netta |lorda |riscaldata )?(?:di |da |e' |circa |pari a )*" + NUM + r"\b(?! ?(?:cm|kw|m\b|metri\b(?! ?q)))",
@@ -473,17 +578,24 @@ def _parse_segment(text: str) -> Proposal:
             _set(p, "square_meters", _num(m.group(1)), m)
             p.avvisi.append(f"«{m.group(0)}» letto come superficie in metri quadri: controlla.")
     m = re.search(r"(?:altezza|alto|alti|h)(?: netta| interna| dei locali| media)?(?: di| da| e')? (\d[.,]\d{1,2})(?: ?m(?:etri)?)?", t)
+    if m is None:
+        m2 = re.search(r"(?:altezza|alto|alti)[^.;,\d]{0,15}(\d) metri e (\d{1,2})\b", t)
+        if m2:
+            h = int(m2.group(1)) + int(m2.group(2)) / (100 if len(m2.group(2)) == 2 else 10)
+            if 2.0 <= h <= 5.0:
+                _set(p, "avg_height", round(h, 2), m2)
     if m and 2.0 <= _num(m.group(1)) <= 5.0:
         _set(p, "avg_height", _num(m.group(1)), m)
 
     # --- edificio
-    zm = re.search(r"zona climatica ([a-f])\b", t)
+    zm = re.search(r"zona climatica ([a-f])\b", t) or re.search(r"\b[Zz]ona ([A-F])\b", text)
     if zm:
         _set(p, "zona_climatica", zm.group(1).upper(), zm)
+        p.evidence["zona_climatica"] = zm.group(0)
     _first(p, t, "tipologia", [
-        (r"\bvillett[ae]\b|\bvilla\b|casa singola|casa indipendente|casa isolata|unifamiliare", "villetta"),
         (r"\bbifamiliare\b", "bifamiliare"),
         (r"\ba schiera\b|\bschiera\b", "schiera"),
+        (r"\bvillett[ae]\b|\bvilla\b|casa singola|casa indipendente|casa isolata|unifamiliare", "villetta"),
         (r"\bappartament[oi]\b|\bcondomini\w*|\bpalazzin\w*|\bbilocale|\btrilocale|\bquadrilocale", "appartamento"),
     ])
     if p.building.get("tipologia") == "appartamento" and re.search(r"condomini|palazzin", p.evidence.get("tipologia", "")):
@@ -495,16 +607,26 @@ def _parse_segment(text: str) -> Proposal:
          r"[^.;,\d]{0,25}" + yr, lambda m: int(m.group(1))),
         (r"(?:villett[ae]|villa|casa|palazzin[ae]|condominio|edificio|appartamento|bifamiliare|schiera|stabile|immobile) "
          r"(?:degli |del |dei |costruit\w* nel |anno )?(?:anni )?" + yr, lambda m: int(m.group(1))),
+        (r"\banno (?:di costruzione )?" + yr, lambda m: int(m.group(1))),
         (r"anni '?([2-9]0)\b", lambda m: 1900 + int(m.group(1)) + 5),
+        (r"anni '?([2-9][1-9])\b", lambda m: 1900 + int(m.group(1))),
     ])
-    if "anno_costruzione" in p.building and re.match(r"anni", p.evidence.get("anno_costruzione", "")):
+    if "anno_costruzione" not in p.building:
+        for m in re.finditer(r"\b(?:del|dal|nel) " + yr, t):
+            clause = t[max(t.rfind(c, 0, m.start()) for c in ".;,") + 1:m.start()]
+            if not re.search(r"caldaia|pompa|generatore|stufa|camino|infissi|serramenti|finestre"
+                             r"|cappotto|fotovolt|solare|impianto|vmc|ristruttur|sostituit|rifatt", clause):
+                _set(p, "anno_costruzione", int(m.group(1)), m)
+                break
+    if "anno_costruzione" in p.building and re.match(r"anni '?\d0\b", p.evidence.get("anno_costruzione", "")):
         p.avvisi.append(f"Anno di costruzione stimato dal decennio («{p.evidence['anno_costruzione']}» "
                         f"→ {p.building['anno_costruzione']}): se lo conosci, dillo esatto.")
     _first(p, t, "piano", [
         (r"cielo[- ]terra", "unico"),
         (r"piano terra|piano rialzato|al pian terreno|piano terreno", "terra"),
         (r"ultimo piano|sottotetto abitato|mansarda", "ultimo"),
-        (r"piano intermedio|(?:primo|secondo|terzo|quarto|quinto|sesto|settimo|ottavo|\d+) piano", "intermedio"),
+        (r"piano intermedio|(?:primo|secondo|terzo|quarto|quinto|sesto|settimo|ottavo|\d+) piano"
+         r"|piano (?:primo|secondo|terzo|quarto|quinto|sesto)", "intermedio"),
     ])
     for m in re.finditer(r"(?:su |di |in |con |disposta su |distribuit\w* su )?(\d) piani\b", t):
         before = t[max(0, m.start() - 30):m.start()]
@@ -541,14 +663,16 @@ def _parse_segment(text: str) -> Proposal:
         (r"(?:casa|struttura|muri|pareti) in legno|x-?lam|\bblockhaus", "legno"),
     ])
     m = re.search(r"(?:muri|muro|muratura|pareti|spessore)[^.;]{0,40}?(\d{2}) ?(?:cm|centimetri)", t)
-    if m and re.search(r"cappotto|isolat", m.group(0)):
+    if m and (re.search(r"cappotto|isolat", m.group(0))
+              or re.search(r"cappotto|isolant\w*|isolat\w*", t[max(0, m.start() - 40):m.start()])
+              or int(m.group(1)) < 15):
         m = None
     if m:
         cm = int(m.group(1))
         _set(p, "spessore_muri", "<30cm" if cm < 30 else "30-40cm" if cm <= 40 else ">40cm", m)
     cm = r"(\d{1,2}) ?(?:cm|centimetri)"
     _first(p, t, "isolamento_pareti_cm", [
-        (r"cappotto[^.;,\d]{0,15}" + cm, lambda m: int(m.group(1))),
+        (r"cappotto[^.;,\d]{0,30}" + cm, lambda m: int(m.group(1))),
         (r"(?:pareti|muri) isolat\w*[^.;,\d]{0,15}" + cm, lambda m: int(m.group(1))),
         (r"(?:pareti|muri|muratura)[^.;]{0,50}(?:non isolat\w*|senza isolamento)|senza cappotto"
          r"|niente cappotto|nessun cappotto|nessun isolamento|cappotto no\b", 0),
@@ -578,11 +702,14 @@ def _parse_segment(text: str) -> Proposal:
         (win + r"[^.;]{0,15}\b(?:in )?legno\b", "Legno"),
         (win + r"[^.;]{0,15}\b(?:in )?alluminio\b", "Alluminio"),
         (win + r"[^.;]{0,15}\b(?:in )?ferro\b", "Ferro"),
+        (r"(?:(?<=\bma )|(?<=\bsono )|(?<=\binvece ))(?:in )?legno\b", "Legno"),
+        (r"(?:(?<=\bma )|(?<=\bsono )|(?<=\binvece ))(?:in )?alluminio\b", "Alluminio"),
+        (r"(?:(?<=\bma )|(?<=\bsono )|(?<=\binvece ))(?:in )?pvc\b", "PVC"),
     ])
     _first(p, t, "vetro", [
         (r"basso ?emissiv\w*", "Doppio basso emissivo"),
-        (r"triplo vetro|vetro triplo|tripla camera|triplo vetrocamera", "Triplo"),
-        (r"doppio vetro|vetro doppio|vetrocamera|doppi vetri", "Doppio"),
+        (r"triplo vetro|vetro triplo|tripla camera|triplo vetrocamera|vetri tripli|tripli vetri|\btriplo\b", "Triplo"),
+        (r"doppio vetro|vetro doppio|vetrocamera|doppi vetri|vetri doppi", "Doppio"),
         (r"vetro (?:singolo|semplice)|vetri singoli|singolo vetro|vetri semplici|vetro unico", "Singolo"),
     ])
 
@@ -631,7 +758,7 @@ def _parse_segment(text: str) -> Proposal:
     ])
     _first(p, t, "solare_termico", [
         (r"(?:senza|niente|nessun|non c'e'? (?:il )?|non ha (?:il )?)(?: impianto)? ?(?:solare|pannelli solari)"
-         r"|solare termico (?:no|assente)\b", False),
+         r"|(?:solare termico|pannelli solari) (?:no|assent\w*|non c'e'?|non present\w*)\b", False),
         (r"solare termico|pannelli solari (?:per|dell)'? ?(?:l')?\s?acqua|collettori solari", True),
     ])
     _first(p, t, "raffrescamento", [
@@ -647,17 +774,13 @@ def _parse_segment(text: str) -> Proposal:
     ])
     _first(p, t, "vmc", [
         (r"(?:senza|niente|nessuna|non c'e'? (?:la )?|non ha (?:la )?)\s?(?:vmc|ventilazione meccanica)"
-         r"|(?:vmc|ventilazione meccanica) (?:no|assente)\b", "nessuna"),
+         r"|(?:vmc|ventilazione(?: meccanica)?) (?:no|assente|non c'e'?|non present\w*)\b", "nessuna"),
         (r"(?:vmc|ventilazione meccanica)[^.;]{0,25}recupero", "recupero"),
         (r"\bvmc\b|ventilazione meccanica", "semplice"),
     ])
 
     # Se la pompa di calore è il generatore, il «combustibile» non serve
-    if p.building.get("generatore") in ("pompa_calore_aria_acqua", "pompa_calore_geotermica",
-                                        "split_aria_aria", "radiatori_elettrici"):
-        p.building.pop("combustibile", None)
-        p.evidence.pop("combustibile", None)
-    return p
+    return _cleanup(p)
 
 
 def plausibility(building: Dict[str, Any], survey: Dict[str, Any]) -> List[str]:

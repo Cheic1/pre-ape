@@ -188,3 +188,47 @@ def test_condominio_floors_are_not_heated_floors_and_warn():
 def test_implausible_values_warn():
     r = dettatura.propose("villetta del 1800, ventiquattro mq", NO_LLM)
     assert any("1800" in a for a in r["avvisi"]) and any("piccola" in a for a in r["avvisi"])
+
+
+# --- settimo giro -------------------------------------------------------------
+
+@pytest.mark.parametrize("text,key,value", [
+    ("dodici metri quadri, no scusa, cento", "square_meters", 100.0),
+    ("centoquaranta metri quadri… no scusa, centoventi", "square_meters", 120.0),
+    ("infissi in PVC, no, scusa, in legno", "telaio", "Legno"),
+    ("infissi non in PVC ma in alluminio", "telaio", "Alluminio"),
+    ("tre piani no due piani", "numero_piani", 2),
+    ("Clusone, no, a Treviglio", "comune", "Treviglio"),
+    ("solare termico no, senza aria condizionata", "raffrescamento", "nessuno"),
+    ("Potenza ventiquattro chilowatt", "comune", None),
+    ("pompa di calore installata nel duemilaventi tre chilowatt", "anno_generatore", 2020),
+    ("pompa di calore installata nel duemilaventi tre chilowatt", "potenza_kw", 3.0),
+    ("pompa di calore, costruita nel duemilacinque", "anno_generatore", None),
+    ("Caldaia... a condensazione del duemilaquindici.", "generatore", "caldaia_condensazione"),
+    ("Casa a Monza, anno millenovecentosessantotto", "anno_costruzione", 1968),
+    ("casa di pietra del millenovecentoventicinque", "anno_costruzione", 1925),
+    ("Caldaia a gas, anzi no, pompa di calore aria acqua", "combustibile", None),
+    ("caldaia a metano del 1995 dismessa, ora pompa di calore", "generatore", "pompa_calore_aria_acqua"),
+    ("split aria aria", "generatore", "split_aria_aria"),
+    ("villetta bifamiliare", "tipologia", "bifamiliare"),
+    ("altezza tre metri e dieci", "avg_height", 3.1),
+    ("Ventiquattro metri quadri di finestre", "square_meters", None),
+    ("Ventiquattro metri quadri di finestre", "superficie_finestrata", 24.0),
+    ("cappotto esterno... spessore dieci centimetri", "spessore_muri", None),
+    ("cappotto esterno... spessore dieci centimetri", "isolamento_pareti_cm", 10),
+    ("a Gravedona, villetta", "comune", "Gravedona ed Uniti"),
+    ("vmc non presente, solare termico non c'è, vetri tripli", "vmc", "nessuna"),
+    ("anni settantuno, zona E", "anno_costruzione", 1971),
+    ("anni settantuno, zona E", "zona_climatica", "E"),
+    ("stufa a legna in integrazione caldaia al venti per cento", "generatore", "caldaia_tradizionale"),
+    ("Caldaia a metano. Stufa a legna in integrazione al 20 per cento.", "quota_integrazione_pct", 20),
+])
+def test_round7(text, key, value):
+    r = dettatura.propose(text, NO_LLM)
+    assert {**r["building"], **r["survey"]}.get(key) == value, (text, r["building"], r["survey"])
+
+
+def test_same_boiler_for_hot_water_is_not_a_second_generator():
+    b = dettatura.propose("caldaia a condensazione del 2015, acqua calda dalla stessa caldaia",
+                          NO_LLM)["building"]
+    assert b["generatore"] == "caldaia_condensazione" and "generatore_integrazione" not in b
