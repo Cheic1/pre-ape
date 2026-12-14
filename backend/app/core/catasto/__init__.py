@@ -32,3 +32,6 @@ class CadastralUnit(BaseModel):
     rendita_euro: Optional[float] = Field(default=None, ge=0, le=10_000_000)
     indirizzo: Optional[str] = Field(default=None, max_length=512)
     piano: Optional[str] = Field(default=None, max_length=50)
+    # Unità climatizzata (riscaldata): None = dedotto dalla categoria
+    # (A/1…A/9, A/11 sì; C/2, C/6, … no). Il tecnico può forzarlo.
+    climatizzata: Optional[bool] = None

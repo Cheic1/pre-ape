@@ -546,8 +546,24 @@ class ApiClient {
     return ApiException(status, message, detail: detail);
   }
 
+  /// Messaggi del server (in inglese nel contratto) mostrati in italiano.
+  static const Map<String, String> italianDetails = {
+    'Incorrect email or password': 'Email o password non corretti',
+    'Email already registered': 'Esiste già un account con questa email',
+    'Not authenticated': 'Sessione scaduta: accedi di nuovo',
+    'Survey not found': 'Sopralluogo non trovato',
+    'Document not found': 'Documento non trovato',
+    'Rate limit exceeded for auth endpoints':
+        'Troppi tentativi: riprova tra un minuto',
+    'Request body too large': 'Dati troppo grandi da inviare (foto troppo pesanti?)',
+    'Too many reports today': 'Troppe segnalazioni oggi: riprova domani',
+    'Admin only': 'Riservato all\'amministratore',
+  };
+
   String _messageFor(int status, Object? detail) {
-    if (detail is String && detail.isNotEmpty) return detail;
+    if (detail is String && detail.isNotEmpty) {
+      return italianDetails[detail] ?? detail;
+    }
     if (detail is List) {
       final errors = detail
           .whereType<Map>()

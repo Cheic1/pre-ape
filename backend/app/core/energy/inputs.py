@@ -48,7 +48,7 @@ class BuildingInputs(BaseModel):
 
     # Edificio
     tipologia: Optional[Tipologia] = None
-    anno_costruzione: Optional[int] = Field(default=None, ge=1800, le=2100)
+    anno_costruzione: Optional[int] = Field(default=None, ge=1800, le=2030)
     piano: Optional[Piano] = None
     numero_piani: Optional[int] = Field(default=None, ge=1, le=6)
     lati_esposti: Optional[int] = Field(default=None, ge=1, le=4)

@@ -109,6 +109,8 @@ class _Data:
             longitude=g("longitude"),
             legacy={k: g(k) for k in ("wall_thickness", "window_frame", "window_glass",
                                       "heating_type", "generator_type", "generator_year")},
+            catasto_mq=sum(u.superficie_mq or 0 for u in _parse_units(g("cadastral"))
+                           if _is_heated(u)) or None,
         )
         self.assumed: Dict[str, Any] = {a["campo"]: a["valore"] for a in self.r.assunzioni}
         self.defaults: List[str] = []
@@ -125,12 +127,12 @@ class _Data:
         if self.istat is None:
             self.default("Comune/codice ISTAT", "non individuato (ND)")
 
-        heated = [u for u in units if _is_heated(u.categoria)]
+        heated = [u for u in units if _is_heated(u)]
         skipped = [u for u in units if u not in heated]
         for u in skipped:
             self.missing.append(
                 f"Unità catastale sub. {u.subalterno or '?'} (categoria {u.categoria}): "
-                "non climatizzata presunta, non esportata")
+                "non climatizzata, non esportata")
         self.units: List[_Unit] = []
         rows = heated or [CadastralUnit()]
         for u in rows:
@@ -164,8 +166,16 @@ class _Data:
         return istat[:3] if istat else ""
 
 
-def _is_heated(categoria: Optional[str]) -> bool:
-    """Residenziale (A/1…A/9, A/11) o categoria ignota -> zona climatizzata."""
+def _is_heated(categoria, explicit: Optional[bool] = None) -> bool:
+    """Residenziale (A/1…A/9, A/11) o categoria ignota -> zona climatizzata.
+
+    Accetta anche una ``CadastralUnit``: il suo ``climatizzata`` (scelto dal
+    tecnico) vince sulla categoria."""
+    if hasattr(categoria, "categoria"):
+        explicit = getattr(categoria, "climatizzata", None)
+        categoria = categoria.categoria
+    if explicit is not None:
+        return explicit
     if not categoria:
         return True
     match = re.fullmatch(r"A\s*/?\s*(\d{1,2})", categoria.strip().upper())

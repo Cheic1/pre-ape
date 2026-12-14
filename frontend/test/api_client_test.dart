@@ -236,7 +236,7 @@ void main() {
             .getSurvey(_surveyId),
         throwsA(isA<UnauthorizedException>()
             .having((e) => e.statusCode, 'statusCode', 401)
-            .having((e) => e.message, 'message', 'Not authenticated')),
+            .having((e) => e.message, 'message', 'Sessione scaduta: accedi di nuovo')),
       );
     });
 
@@ -277,7 +277,7 @@ void main() {
                 email: 'a@b.it', password: 'password123', acceptTerms: true),
         throwsA(isA<ApiException>()
             .having((e) => e.statusCode, 'statusCode', 409)
-            .having((e) => e.message, 'message', 'Email already registered')),
+            .having((e) => e.message, 'message', 'Esiste già un account con questa email')),
       );
     });
   });

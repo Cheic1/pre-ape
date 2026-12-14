@@ -9,7 +9,7 @@ from app.core.energy import BuildingInputs
 from app.models.database import SessionLocal, Survey, SurveyDocument
 from conftest import create_survey
 
-SECTION_KEYS = ["edificio", "subalterni", "strutture_opache", "serramenti", "impianti", "documenti"]
+SECTION_KEYS = ["edificio", "subalterni", "strutture_opache", "serramenti", "involucro", "impianti", "documenti"]
 
 FULL_BUILDING = {
     "comune": "Milano",

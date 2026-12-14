@@ -5,11 +5,13 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 
 from app.core.config import settings
+from app.core.errors_it import italian_message
 from app.api.v1 import router as api_v1_router
 from app.models.database import Base, engine
 
@@ -136,6 +138,17 @@ class LimitBodySizeMiddleware:
 
 
 app.add_middleware(LimitBodySizeMiddleware, max_bytes=MAX_BODY_BYTES)
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error_it(_request, exc: RequestValidationError):
+    """422 con la stessa forma di FastAPI ma ``msg`` in italiano."""
+    detail = []
+    for err in exc.errors():
+        # niente "input": eviterebbe di rimandare indietro foto da 1 MB
+        detail.append({"type": err.get("type"), "loc": list(err.get("loc", ())),
+                       "msg": italian_message(err)})
+    return JSONResponse({"detail": detail}, status_code=422)
 
 
 # Include API v1 router

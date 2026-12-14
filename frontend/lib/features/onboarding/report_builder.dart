@@ -5,6 +5,7 @@
 library;
 
 import 'package:pre_ape/features/onboarding/energy_options.dart';
+import 'package:pre_ape/features/onboarding/glossary.dart';
 import 'package:pre_ape/features/onboarding/survey_provider.dart';
 import 'package:pre_ape/features/onboarding/web_media.dart';
 import 'package:pre_ape/models/account.dart';
@@ -252,6 +253,7 @@ String buildReportHtml(SurveyData s,
   ${r == null ? '' : _consumption(r)}
   ${r == null ? '' : _improvements(r, forClient: forClient)}
   ${r == null || r.assunzioni.isEmpty ? '' : forClient ? _assumedNote : _assumptions(r)}
+  ${forClient ? '' : _glossaryHtml()}
   ${cened == null || forClient ? '' : _cened(cened)}
 
   <h2>Rilievo fotografico</h2>
@@ -458,3 +460,9 @@ String _clientImprovements(EnergyResult r) => '''
   interventi sulle parti comuni (cappotto, facciata, copertura di un condominio)
   richiedono la delibera dell'assemblea. La detrazione dipende dalla situazione
   fiscale di chi paga e dalle regole in vigore.</p>''';
+
+String _glossaryHtml() => '''
+  <h2>Legenda delle sigle</h2>
+  <table class="kv">
+    ${glossary.map((g) => '<tr><td>${_esc(g.$1)}</td><td style="text-align:left;font-weight:400">${_esc(g.$2)}</td></tr>').join('\n    ')}
+  </table>''';

@@ -28,6 +28,7 @@ class CadastralUnit {
     this.renditaEuro,
     this.indirizzo,
     this.piano,
+    this.climatizzata,
   });
 
   /// Chiavi del contratto, nell'ordine di visualizzazione.
@@ -46,6 +47,7 @@ class CadastralUnit {
     'rendita_euro',
     'indirizzo',
     'piano',
+    'climatizzata',
   ];
 
   /// Chiavi numeriche (le altre sono stringhe).
@@ -92,6 +94,7 @@ class CadastralUnit {
       renditaEuro: d('rendita_euro'),
       indirizzo: s('indirizzo'),
       piano: s('piano'),
+      climatizzata: json['climatizzata'] is bool ? json['climatizzata'] as bool : null,
     );
   }
 
@@ -115,6 +118,22 @@ class CadastralUnit {
   final double? renditaEuro;
   final String? indirizzo;
   final String? piano;
+
+  /// Unità riscaldata scelta dal tecnico; null = dedotta dalla categoria.
+  final bool? climatizzata;
+
+  /// Riscaldata secondo la categoria catastale (A/1…A/9, A/11) o ignota.
+  bool get heatedByCategory {
+    final c = categoria?.toUpperCase().replaceAll(' ', '');
+    if (c == null || c.isEmpty) return true;
+    final m = RegExp(r'^A/?(\d{1,2})$').firstMatch(c);
+    if (m == null) return false;
+    final n = int.parse(m.group(1)!);
+    return n != 10 && n >= 1 && n <= 11;
+  }
+
+  /// Riscaldata: scelta del tecnico o, in mancanza, dalla categoria.
+  bool get isHeated => climatizzata ?? heatedByCategory;
 
   /// Valore per chiave di contratto (null se assente o chiave sconosciuta).
   Object? operator [](String key) => toJson()[key];
@@ -164,6 +183,7 @@ class CadastralUnit {
         if (renditaEuro != null) 'rendita_euro': renditaEuro,
         if (indirizzo != null) 'indirizzo': indirizzo,
         if (piano != null) 'piano': piano,
+        if (climatizzata != null) 'climatizzata': climatizzata,
       };
 
   /// Identificativo leggibile, es. `Fg. 12 Part. 345 Sub. 6`.

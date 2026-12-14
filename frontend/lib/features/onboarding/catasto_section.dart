@@ -238,7 +238,8 @@ class _CatastoSectionState extends ConsumerState<CatastoSection> {
           TextButton(
             key: const ValueKey('document_delete_confirm'),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Elimina', style: TextStyle(color: AppColors.error)),
+            child:
+                const Text('Elimina', style: TextStyle(color: AppColors.error)),
           ),
         ],
       ),
@@ -331,7 +332,8 @@ class _CatastoSectionState extends ConsumerState<CatastoSection> {
         if (_loadingDocs)
           const LinearProgressIndicator(color: AppColors.primary)
         else if (_docs.isEmpty)
-          Text('Nessun documento allegato (visura, planimetria, estratto di mappa).',
+          Text(
+              'Nessun documento allegato (visura, planimetria, estratto di mappa).',
               style: AppTextStyles.bodySmall)
         else
           for (final d in _docs) _documentRow(d),
@@ -383,7 +385,8 @@ class _CatastoSectionState extends ConsumerState<CatastoSection> {
               FilledButton(
                 key: const ValueKey('visura_apply'),
                 onPressed: _applyProposal,
-                style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+                style:
+                    FilledButton.styleFrom(backgroundColor: AppColors.primary),
                 child: const Text('Applica dati della visura'),
               ),
               TextButton(
@@ -462,7 +465,8 @@ class _CatastoSectionState extends ConsumerState<CatastoSection> {
 
 /// Editor di una unità catastale (campi del contratto `CadastralUnit`).
 class _CadastralUnitCard extends ConsumerWidget {
-  const _CadastralUnitCard({super.key, required this.index, required this.unit});
+  const _CadastralUnitCard(
+      {super.key, required this.index, required this.unit});
 
   final int index;
   final CadastralUnit unit;
@@ -501,8 +505,8 @@ class _CadastralUnitCard extends ConsumerWidget {
           children: [
             Row(children: [
               Expanded(
-                child: Text('Unità ${index + 1}',
-                    style: AppTextStyles.labelLarge),
+                child:
+                    Text('Unità ${index + 1}', style: AppTextStyles.labelLarge),
               ),
               IconButton(
                 key: ValueKey('cadastral_remove_$index'),
@@ -535,6 +539,23 @@ class _CadastralUnitCard extends ConsumerWidget {
                 f('indirizzo', 'Indirizzo', full),
               ],
             ),
+            Material(
+                type: MaterialType.transparency,
+                child: SwitchListTile(
+                  key: ValueKey('cadastral_heated_$index'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Unità riscaldata'),
+                  subtitle: Text(
+                    unit.climatizzata == null
+                        ? 'Dedotto dalla categoria: abitazioni sì, box e magazzini no'
+                        : 'Scelto da te',
+                    style: AppTextStyles.bodySmall,
+                  ),
+                  value: unit.isHeated,
+                  onChanged: (v) => ref
+                      .read(surveyProvider.notifier)
+                      .setCadastralField(index, 'climatizzata', v),
+                )),
           ],
         );
       }),

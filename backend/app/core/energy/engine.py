@@ -52,6 +52,7 @@ F_P = {  # vettore: (f_P,nren, f_P,ren)
 CO2 = {"metano": 0.1969, "gpl": 0.2253, "gasolio": 0.2642, "elettricita": 0.4332,
        "biomassa": 0.0, "teleriscaldamento": 0.25}
 # Prezzi medi indicativi al consumatore (€/kWh di energia fornita)
+CATASTO_TO_NET = 0.85
 PRICE = {"metano": 0.12, "gpl": 0.15, "gasolio": 0.155, "elettricita": 0.27,
          "biomassa": 0.08, "teleriscaldamento": 0.13}
 # kWh per unità commerciale (per mostrare i consumi come in bolletta)
@@ -138,8 +139,17 @@ COST_PV_KWP, COST_SOLAR_THERMAL, COST_CONDENSING = 1700.0, 4000.0, 3500.0
 # alimentate solo a combustibili fossili non sono più agevolate.
 INCENTIVE_YEARS = 10
 INCENTIVE_RATE_MAIN, INCENTIVE_RATE_OTHER = 0.50, 0.36
-INCENTIVE_EXCLUDED = {"condensazione"}
-INCENTIVE_LABEL = "Detrazione fiscale in 10 anni (Ecobonus/Bonus casa)"
+INCENTIVE_EXCLUDED = {"condensazione"}  # caldaie a combustibili fossili: escluse dal 2025
+INCENTIVE_LABEL = "Detrazione fiscale in 10 anni (Ecobonus)"
+INCENTIVE_LABEL_CASA = "Detrazione fiscale in 10 anni (Bonus casa)"
+# Conto Termico 3.0 (GSE) per le pompe di calore dei privati: fino al 65% della
+# spesa, in un'unica rata fino a 15.000 € di incentivo, altrimenti in 5 rate.
+CT_RATE = 0.65
+CT_SINGLE_MAX = 15000.0
+CT_YEARS = 5
+CT_LABEL = "Conto Termico 3.0 (GSE), indicativo"
+INCENTIVE_CASA = {"fotovoltaico"}
+INCENTIVE_CT = {"pompa_calore"}
 CASHFLOW_YEARS = 15
 
 # Legacy values written by the first MVP wizard (flat survey columns).
@@ -220,6 +230,7 @@ def resolve_inputs(
     latitude: Optional[float] = None,
     longitude: Optional[float] = None,
     legacy: Optional[dict] = None,
+    catasto_mq: Optional[float] = None,
 ) -> Resolved:
     legacy = legacy or {}
     notes: List[dict] = []
@@ -228,8 +239,16 @@ def resolve_inputs(
         notes.append({"campo": key, "descrizione": label, "valore": shown if shown is not None else value})
         return value
 
-    af = square_meters if square_meters and square_meters > 0 else assume(
-        "square_meters", "Superficie utile", 80.0, "80 m²")
+    if square_meters and square_meters > 0:
+        af = square_meters
+    elif catasto_mq and catasto_mq > 0:
+        # la superficie catastale (DPR 138/98) comprende muri e quote di
+        # pertinenze: la superficie utile netta è circa l'85%
+        net = round(catasto_mq * CATASTO_TO_NET, 1)
+        af = assume("square_meters", "Superficie utile", net,
+                    f"{net:g} m² (85% della superficie catastale di {catasto_mq:g} m²)")
+    else:
+        af = assume("square_meters", "Superficie utile", 80.0, "80 m²")
     height = avg_height if avg_height and avg_height > 0 else assume(
         "avg_height", "Altezza netta interpiano", 2.7, "2,70 m")
 
@@ -801,25 +820,29 @@ _SHORT_LABEL = {
 }
 
 
-def _economics(invest: float, incentive: float, saving_eur: float) -> dict:
+def _economics(invest: float, incentive, saving_eur: float) -> dict:
     """Costo netto, rientro con incentivo e flusso di cassa cumulato (anni 0…15).
 
     L'incentivo è una detrazione restituita in ``INCENTIVE_YEARS`` rate uguali,
     quindi il rientro netto si calcola anno per anno, non come costo/risparmio.
     Prezzi dell'energia costanti, nessuna attualizzazione.
     """
-    rate = incentive / INCENTIVE_YEARS
+    # incentive: importo (detrazione in 10 anni) o lista di (importo, anni, etichetta)
+    parts = incentive if isinstance(incentive, list) else (
+        [(incentive, INCENTIVE_YEARS, INCENTIVE_LABEL)] if incentive > 0 else [])
+    parts = [p for p in parts if p[0] > 0]
+    incentive = sum(p[0] for p in parts)
     flow = [-invest]
     payback = None
     for year in range(1, CASHFLOW_YEARS + 1):
         prev = flow[-1]
-        gain = saving_eur + (rate if year <= INCENTIVE_YEARS else 0.0)
+        gain = saving_eur + sum(a / n for a, n, _ in parts if year <= n)
         flow.append(prev + gain)
         if payback is None and flow[-1] >= 0 and gain > 0:
             payback = round(year - 1 + (-prev / gain), 1)
     return {
         "incentivo_eur": int(round(incentive, -1)),
-        "incentivo_tipo": INCENTIVE_LABEL if incentive > 0 else None,
+        "incentivo_tipo": " + ".join(dict.fromkeys(lbl for _, _, lbl in parts)) or None,
         # stessi arrotondamenti delle colonne mostrate: netto = investimento − incentivo
         "investimento_netto_eur": int(round(invest, -2)) - int(round(incentive, -1)),
         "tempo_ritorno_netto_anni": payback if saving_eur > 50 else None,
@@ -827,8 +850,15 @@ def _economics(invest: float, incentive: float, saving_eur: float) -> dict:
     }
 
 
-def _incentive(code: str, invest: float, rate: float) -> float:
-    return 0.0 if code in INCENTIVE_EXCLUDED else invest * rate
+def _incentive(code: str, invest: float, rate: float) -> list:
+    """Incentivo dell'intervento come lista di (importo, anni di rimborso, etichetta)."""
+    if code in INCENTIVE_EXCLUDED:
+        return []
+    if code in INCENTIVE_CT:
+        amount = invest * CT_RATE
+        return [(amount, 1 if amount <= CT_SINGLE_MAX else CT_YEARS, CT_LABEL)]
+    label = INCENTIVE_LABEL_CASA if code in INCENTIVE_CASA else INCENTIVE_LABEL
+    return [(invest * rate, INCENTIVE_YEARS, label)]
 
 
 def _improvements(r: Resolved, base: dict, *, abitazione_principale: bool = True) -> List[dict]:
@@ -898,13 +928,15 @@ def _improvements(r: Resolved, base: dict, *, abitazione_principale: bool = True
             "tempo_ritorno_anni": round(invest / saving_eur, 1) if saving_eur > 50 else None,
             **_economics(invest, incentive, saving_eur),
             "_variant": variant,
+            "_incentive": incentive,
         })
     out.sort(key=lambda x: -x["riduzione_ep_pct"])
 
     # Scenario combinato: involucro + impianto migliore + rinnovabili
     if len(out) >= 2:
         combo = r
-        invest = incentive = 0.0
+        invest = 0.0
+        incentive: list = []
         chosen = []
         has_hp = any(o["codice"] == "pompa_calore" for o in out)
         for o in out:
@@ -913,7 +945,7 @@ def _improvements(r: Resolved, base: dict, *, abitazione_principale: bool = True
             v = o["_variant"]
             combo = _merge(combo, v, r)
             invest += o["investimento_eur"]
-            incentive += o["incentivo_eur"]
+            incentive += o["_incentive"]
             chosen.append(_SHORT_LABEL.get(o["codice"], o["codice"].replace("_", " ")))
         res = _evaluate(combo)
         saving_ep = base_ep - res["ep"]["gl_nren"]
@@ -932,6 +964,7 @@ def _improvements(r: Resolved, base: dict, *, abitazione_principale: bool = True
         })
     for o in out:
         o.pop("_variant", None)
+        o.pop("_incentive", None)
         o.setdefault("classi_guadagnate", _class_gain(base["energy_class"], o["classe"]))
     return out
 
@@ -957,11 +990,12 @@ def compute(
     longitude: Optional[float] = None,
     legacy: Optional[dict] = None,
     with_improvements: bool = True,
+    catasto_mq: Optional[float] = None,
 ) -> dict:
     r = resolve_inputs(
         building or BuildingInputs(),
         square_meters=square_meters, avg_height=avg_height, address=address,
-        latitude=latitude, longitude=longitude, legacy=legacy,
+        latitude=latitude, longitude=longitude, legacy=legacy, catasto_mq=catasto_mq,
     )
     base = _evaluate(r)
     result = {
@@ -1004,6 +1038,8 @@ def compute(
             f"Incentivi stimati come detrazione del {pct}% in {INCENTIVE_YEARS} anni "
             + ("(abitazione principale" + (", ipotesi non confermata dal sopralluogo)" if principale is None else ")")
                if principale is not False else "(unità diversa dall'abitazione principale)")
-            + ". Valori indicativi: aliquote, massimali e alternative come il Conto Termico "
-              "vanno verificati con un tecnico abilitato.")
+            + " per involucro, solare termico e regolazione (Ecobonus) e fotovoltaico (Bonus casa); "
+              "pompa di calore con il Conto Termico 3.0 del GSE (fino al 65%, rata unica fino a "
+              "15.000 €); caldaie a gas escluse dalle detrazioni dal 2025. Regole 2026, valori "
+              "indicativi: massimali e requisiti vanno verificati caso per caso.")
     return result

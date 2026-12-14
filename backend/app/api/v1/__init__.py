@@ -465,10 +465,20 @@ def _building_of(survey: Survey) -> BuildingInputs:
         return BuildingInputs()
 
 
+def _heated_catasto_mq(survey: Survey) -> Optional[float]:
+    """Superficie catastale delle unità climatizzate (per la superficie utile
+    quando il tecnico non l'ha rilevata)."""
+    from app.core.cened.xml_export import _is_heated, _parse_units
+
+    total = sum(u.superficie_mq or 0 for u in _parse_units(survey.cadastral) if _is_heated(u))
+    return total or None
+
+
 def _apply_score(survey: Survey) -> None:
     """Server-side energy estimate (app.core.energy), stored with the survey."""
     result = energy.compute(
         _building_of(survey),
+        catasto_mq=_heated_catasto_mq(survey),
         square_meters=survey.square_meters,
         avg_height=survey.avg_height,
         address=survey.address,
