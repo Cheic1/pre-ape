@@ -232,3 +232,34 @@ def test_same_boiler_for_hot_water_is_not_a_second_generator():
     b = dettatura.propose("caldaia a condensazione del 2015, acqua calda dalla stessa caldaia",
                           NO_LLM)["building"]
     assert b["generatore"] == "caldaia_condensazione" and "generatore_integrazione" not in b
+
+
+# --- ottavo giro --------------------------------------------------------------
+
+@pytest.mark.parametrize("text,key,value", [
+    ("in PVC, no scusa, in legno", "telaio", "Legno"),
+    ("serramenti in PVC, vetro doppio, poi no, in legno.", "telaio", "Legno"),
+    ("Infissi in P.V.C., no scusa, in legno", "telaio", "Legno"),
+    ("Stufa a legna in integrazione alla caldaia al venti per cento.", "generatore", "caldaia_tradizionale"),
+    ("Stufa a legna in integrazione alla caldaia al venti per cento.", "quota_integrazione_pct", 20),
+    ("Caldaia a gas, a condensazione.", "generatore", "caldaia_condensazione"),
+    ("COP tre e mezzo", "cop", 3.5),
+    ("Sessanta metri quadri? no, centosessanta. A Gravedona.", "square_meters", 160.0),
+    ("Sessanta metri quadri? no, centosessanta. A Gravedona.", "comune", "Gravedona ed Uniti"),
+    ("pannelli solari per l'acqua calda, caldaia a metano", "generatore", "caldaia_tradizionale"),
+    ("villetta di cento venti metri quadri no scusa, cento, muri in mattoni forati", "square_meters", 100.0),
+    ("villetta di cento venti metri quadri no scusa, cento, muri in mattoni forati", "muratura", "mattoni_forati"),
+    ("metri quadri centoventi, i piani sono due", "square_meters", 120.0),
+    ("metri quadri centoventi, i piani sono due", "numero_piani", 2),
+    ("no pannelli solari", "solare_termico", False),
+    ("casa di pietra", "muratura", "pietra"),
+])
+def test_round8(text, key, value):
+    r = dettatura.propose(text, NO_LLM)
+    assert {**r["building"], **r["survey"]}.get(key) == value, (text, r["building"], r["survey"])
+
+
+def test_negated_material_and_missing_valves_warn():
+    assert any("NON" in a for a in dettatura.propose("infissi non in PVC", NO_LLM)["avvisi"])
+    assert any("valvole" in a for a in
+               dettatura.propose("termosifoni senza valvole termostatiche", NO_LLM)["avvisi"])

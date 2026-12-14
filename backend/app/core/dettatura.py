@@ -204,7 +204,8 @@ def _norm(text: str) -> str:
     t = re.sub(r"\s+", " ", t)
     for pat, rep in _REPLACE:
         t = re.sub(pat, rep, t)
-    return _words_to_digits(t)
+    t = _words_to_digits(t)
+    return re.sub(r"\b(\d) e mezzo\b", r"\1,5", t)
 
 
 def _num(s: str) -> float:
@@ -269,7 +270,7 @@ def _first(p: Proposal, t: str, key: str, rules: List[Tuple[str, Any]]) -> None:
 # --- comune ------------------------------------------------------------------
 
 _PLACE = re.compile(
-    r"\b(?:nel comune di|in comune di|comune di|a|ad|in)\s+([A-ZÀ-Ý][\wÀ-ÿ'’-]*(?:\s+[\wÀ-ÿ'’-]+){0,3})")
+    r"\b(?:[Nn]el comune di|[Ii]n comune di|[Cc]omune di|[Aa]|[Aa]d|[Ii]n)\s+([A-ZÀ-Ý][\wÀ-ÿ'’-]*(?:\s+[\wÀ-ÿ'’-]+){0,3})")
 _CAPS = re.compile(r"(?<![\w'’])([A-ZÀ-Ý][\wÀ-ÿ'’-]{2,}(?:\s+(?:[A-ZÀ-Ý][\wÀ-ÿ'’-]*|di|del|della|sul|sull'|al|in|d'))*)")
 _NOT_COMUNE = {
     "cento", "calcio", "casa", "villa", "villetta", "piano", "appartamento", "caldaia", "stufa",
@@ -348,7 +349,7 @@ _GEN_RULES: List[Tuple[str, str]] = [
      r"|riscalda\w* (?:solo )?con (?:gli )?split|solo split|climatizzatori? per (?:il )?riscaldamento",
      "split_aria_aria"),
     (r"pompa di calore", "pompa_calore_aria_acqua"),
-    (r"caldaia[^.;,]{0,30}condensazione", "caldaia_condensazione"),
+    (r"caldaia[^.;]{0,30}condensazione", "caldaia_condensazione"),
     (r"caldaia (?:a |di )?(?:pellet|biomassa|legna|cippato)", "caldaia_biomassa"),
     (r"stufa (?:a |di )?pellet", "stufa_pellet"),
     (r"stufa (?:a |di )?legna|\bcamino\b|termocamino|stufa a (?:ole|cherosene)", "stufa_legna"),
@@ -393,8 +394,8 @@ def _generators(p: Proposal, t: str) -> None:
                 continue
             if value == "caldaia_tradizionale" and (
                     any(x.value.startswith("caldaia") for x in mentions)
-                    or re.search(r"(?:acqua calda|acs|sanitari\w*)[^.;]{0,20}$", pre)
-                    or re.search(r"(?:stessa|della|dalla|nella|alla) $", pre)):
+                    or re.search(r"(?:acqua calda|acs|sanitari\w*)[^.;,]{0,20}$", pre)
+                    or re.search(r"stessa $", pre)):
                 continue  # «acqua calda dalla stessa caldaia»: è sempre lei
             if _negated(t, m.start(), m.end()):
                 # «caldaia non a condensazione»: la negazione dentro la frase
@@ -507,26 +508,62 @@ def _last_clause(text: str) -> str:
 def _correction_proposal(prev: str, seg: str) -> Proposal:
     """Il tratto dopo «no scusa»: da solo («cento metri quadri») o, se è breve
     («cento», «in legno»), al posto delle ultime parole della frase precedente."""
+    head = re.match(r"\s*([^,.;?!]+)[,.;?!]+\s*(.*)$", seg, re.S)
+    if head and re.fullmatch(r"\d+(?:[.,]\d+)?", _norm(head.group(1)).strip()):
+        # «cento, muri in mattoni…»: il numero corregge, il resto si legge da sé
+        q = _number_correction(prev, _norm(head.group(1)).strip())
+        rest = _parse_segment(head.group(2)) if head.group(2).strip() else Proposal()
+        for k, v in rest.building.items():
+            q.building.setdefault(k, v)
+        for k, v in rest.survey.items():
+            q.survey.setdefault(k, v)
+        q.avvisi.extend(rest.avvisi)
+        return q
     q = _parse_segment(seg)
     if q.building or q.survey:
         return q
+    seg_n = _norm(seg).strip(" ,.;?!")
+    if re.fullmatch(r"\d+(?:[.,]\d+)?", seg_n):
+        return _number_correction(prev, seg_n)
+    words = prev.split()[-8:]
+    for k in range(1, len(words)):
+        prefix = " ".join(words[:-k])
+        base = _parse_segment(prefix)
+        cand = _parse_segment(prefix + " " + seg.strip(" ,.;"))
+        diff = Proposal()
+        for src, dst, old in ((cand.building, diff.building, base.building),
+                              (cand.survey, diff.survey, base.survey)):
+            for key, v in src.items():
+                if old.get(key) != v:
+                    dst[key] = v
+                    if key in cand.evidence:
+                        diff.evidence[key] = cand.evidence[key]
+        if diff.building or diff.survey:
+            return diff
+    # «in PVC, no scusa, in legno»: senza la parola «infissi» si usa il campo detto prima
+    before = _parse_segment(prev)
+    for key, hint in (("telaio", "infissi"), ("muratura", "muri"), ("vetro", "vetro")):
+        if key in before.building:
+            r = _parse_segment(hint + " " + seg.strip(" ,.;"))
+            if key in r.building and r.building[key] != before.building[key]:
+                out = Proposal()
+                out.building[key] = r.building[key]
+                return out
+    return q
+
+
+def _number_correction(prev: str, number: str) -> Proposal:
+    """«dodici metri quadri, no scusa, cento»: il numero sostituisce l'ultimo
+    numero detto prima."""
     clause = _last_clause(prev).strip()
-    seg_n = _norm(seg).strip(" ,.;")
-    if re.fullmatch(r"\d+(?:[.,]\d+)?", seg_n):  # solo un numero: sostituisce l'ultimo numero
-        tn = _norm(clause)
-        nums = list(re.finditer(r"\d+(?:[.,]\d+)?", tn))
-        if nums:
-            last = nums[-1]
-            r = _parse_segment_norm(tn[:last.start()] + seg_n + tn[last.end():], clause)
-            if r.building or r.survey:
-                return r
-        return q
-    words = clause.split()
-    for k in range(1, min(4, len(words)) + 1):
-        r = _parse_segment(" ".join(words[:-k] + [seg.strip(" ,.;")]))
+    tn = _norm(clause)
+    nums = list(re.finditer(r"\d+(?:[.,]\d+)?", tn))
+    if nums:
+        last = nums[-1]
+        r = _parse_segment_norm(tn[:last.start()] + number + tn[last.end():], clause)
         if r.building or r.survey:
             return r
-    return q
+    return Proposal()
 
 
 def _cleanup(p: Proposal) -> Proposal:
@@ -569,6 +606,7 @@ def _parse_segment_norm(t: str, text: str) -> Proposal:
         t = t[:m.start()] + " " * (m.end() - m.start()) + t[m.end():]
     _first(p, t, "square_meters", [
         (NUM + r" ?mq\b", lambda m: _num(m.group(1))),
+        (r"\bmq (?:sono |circa )?(\d{2,4})\b", lambda m: _num(m.group(1))),
         (r"superficie (?:utile |calpestabile |netta |lorda |riscaldata )?(?:di |da |e' |circa |pari a )*" + NUM + r"\b(?! ?(?:cm|kw|m\b|metri\b(?! ?q)))",
          lambda m: _num(m.group(1))),
     ])
@@ -636,6 +674,10 @@ def _parse_segment_norm(t: str, text: str) -> Proposal:
             _set(p, "numero_piani", int(m.group(1)), m)
             break
     if "numero_piani" not in p.building:
+        m = re.search(r"\bpiani (?:sono|riscaldati sono) (\d)\b", t)
+        if m and 1 <= int(m.group(1)) <= 6:
+            _set(p, "numero_piani", int(m.group(1)), m)
+    if "numero_piani" not in p.building:
         m = re.search(r"su (?:un |1 )?(?:solo |unico )piano|piano unico|un piano solo|su 1 piano\b", t)
         if m:
             _set(p, "numero_piani", 1, m)
@@ -659,7 +701,7 @@ def _parse_segment_norm(t: str, text: str) -> Proposal:
         (r"mattoni pieni|muratura piena|mattone pieno", "mattoni_pieni"),
         (r"alveolat\w*|poroton", "laterizio_alveolato"),
         (r"blocchi(?: di)? cemento|blocchetti|blocchi in cls", "blocchi_cemento"),
-        (r"(?:muri|muratura|muratur\w*) (?:in |di )?(?:pietra|sasso|tufo)|in sasso|\bin pietra\b|\btufo\b|\bsassi\b", "pietra"),
+        (r"(?:muri|muratura|muratur\w*) (?:in |di )?(?:pietra|sasso|tufo)|in sasso|\bin pietra\b|(?:casa|edificio|villetta) (?:di|in) pietra|\btufo\b|\bsassi\b", "pietra"),
         (r"(?:casa|struttura|muri|pareti) in legno|x-?lam|\bblockhaus", "legno"),
     ])
     m = re.search(r"(?:muri|muro|muratura|pareti|spessore)[^.;]{0,40}?(\d{2}) ?(?:cm|centimetri)", t)
@@ -713,6 +755,10 @@ def _parse_segment_norm(t: str, text: str) -> Proposal:
         (r"vetro (?:singolo|semplice)|vetri singoli|singolo vetro|vetri semplici|vetro unico", "Singolo"),
     ])
 
+    if "telaio" not in p.building and re.search(r"(?:non|senza) (?:in )?pvc|non (?:in )?legno|non (?:in )?alluminio", t):
+        p.avvisi.append("Infissi: hai detto di che materiale NON sono. Scegli il telaio a mano o dillo, "
+                        "ad esempio «infissi in legno».")
+
     # --- impianti
     _generators(p, t)
     if "combustibile" not in p.building and p.building.get("generatore") not in (
@@ -750,6 +796,8 @@ def _parse_segment_norm(t: str, text: str) -> Proposal:
         (r"cronotermostato|termostato", "termostato_ambiente"),
         (r"nessuna regolazione|senza (?:crono)?termostato|niente termostato", "nessuna"),
     ])
+    if "regolazione" not in p.building and re.search(r"senza (?:le )?(?:valvole|teste|testine)", t):
+        p.avvisi.append("Senza valvole termostatiche: indica la regolazione (termostato ambiente o nessuna).")
     _first(p, t, "acs", [
         (r"(?:boiler|scaldabagno|scaldacqua) elettric\w*", "boiler_elettrico"),
         (r"(?:scaldabagno|scaldino|boiler|scaldacqua) a gas", "scaldabagno_gas"),
@@ -757,9 +805,9 @@ def _parse_segment_norm(t: str, text: str) -> Proposal:
         (r"acqua calda[^.;,]{0,25}(?:caldaia|combinat\w*|stesso generatore|pompa di calore)|caldaia combinata", "combinata"),
     ])
     _first(p, t, "solare_termico", [
-        (r"(?:senza|niente|nessun|non c'e'? (?:il )?|non ha (?:il )?)(?: impianto)? ?(?:solare|pannelli solari)"
+        (r"(?:senza|niente|nessun|\bno|non c'e'? (?:il )?|non ha (?:il )?)(?: impianto)? ?(?:solare|pannelli solari)"
          r"|(?:solare termico|pannelli solari) (?:no|assent\w*|non c'e'?|non present\w*)\b", False),
-        (r"solare termico|pannelli solari (?:per|dell)'? ?(?:l')?\s?acqua|collettori solari", True),
+        (r"solare termico|pannelli solari (?:per|dell)'? ?(?:l')?\s?acqua|collettori solari|pannelli solari termici", True),
     ])
     _first(p, t, "raffrescamento", [
         (r"(?:senza|niente|nessun|non c'e'? (?:l')?|non ha (?:l')?|non hanno (?:l')?)\s?(?:aria condizionata|condizionator\w*|climatizzator\w*|raffrescamento|split)"
