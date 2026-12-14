@@ -91,6 +91,19 @@ def check_cened(survey, format: Literal["2.0", "1.2"] = "1.2") -> CenedCheck:
     if not (getattr(survey, "address", None) or "").strip() and not any(u.indirizzo for u in units):
         warnings.append(CheckItem(field="address", message="Indirizzo dell'immobile mancante."))
 
+    b = data.b
+    if b.piano == "intermedio" and (b.isolamento_copertura_cm or 0) > 0:
+        warnings.append(CheckItem(
+            field="building",
+            message="Piano intermedio con isolamento della copertura indicato: in un "
+                    "appartamento intermedio il tetto non disperde, il dato viene ignorato. "
+                    "Verifica il piano."))
+    if b.piano == "intermedio" and (b.isolamento_pavimento_cm or 0) > 0:
+        warnings.append(CheckItem(
+            field="building",
+            message="Piano intermedio con isolamento del pavimento indicato: il solaio verso "
+                    "un altro alloggio riscaldato non disperde, il dato viene ignorato."))
+
     build = build_calcolo_xml_20 if format == "2.0" else build_cened_xml_12
     xml = build(survey)
     seen = set()

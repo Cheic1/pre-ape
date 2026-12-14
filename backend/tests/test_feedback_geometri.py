@@ -68,3 +68,44 @@ def test_sheet_has_envelope_section(client, auth_a):
     sheet = client.get(f"/api/v1/surveys/{sid}/cened-sheet", headers=headers).json()
     inv = next(s for s in sheet["sections"] if s["key"] == "involucro")
     assert any(r["label"].startswith("Pareti") and "U ≈" in r["value"] for r in inv["rows"])
+
+
+def _xml12(client, headers, sid):
+    import io, zipfile
+    z = client.get(f"/api/v1/surveys/{sid}/cened-xml?format=1.2", headers=headers)
+    archive = zipfile.ZipFile(io.BytesIO(z.content))
+    return archive.read(archive.namelist()[0]).decode()
+
+
+def test_round2_literal_errors_and_auth_in_italian(client, auth_a):
+    headers, _ = auth_a
+    r = client.post("/api/v1/surveys", headers=headers, json={"building": {"piano": "attico"}})
+    msg = r.json()["detail"][0]["msg"]
+    assert " or " not in msg and "'ultimo' o 'unico'" in msg
+    bad = client.post("/api/v1/auth/login", json={"email": "nessuno@prova.test", "password": "x" * 10})
+    assert bad.json()["detail"] == "Email o password non corretti"
+
+
+def test_round2_xml_notes_and_check_warnings(client, auth_a):
+    headers, _ = auth_a
+    b = {**B, "tipologia": "appartamento", "piano": "intermedio", "isolamento_copertura_cm": 10,
+         "acs": "combinata"}
+    sid = create_survey(client, headers, building=b, square_meters=90, cadastral=[HOUSE])
+    xml = _xml12(client, headers, sid)
+    assert "<descrizione_acs>Produzione combinata con il riscaldamento</descrizione_acs>" in xml
+    msgs = [w["message"] for w in
+            client.get(f"/api/v1/surveys/{sid}/cened-check", headers=headers).json()["warnings"]]
+    assert any("Numero piani" in m for m in msgs)
+    assert any("Piano intermedio con isolamento della copertura" in m for m in msgs)
+
+
+def test_round2_cop_and_integration_generator():
+    base = BuildingInputs(**{**B, "generatore": "pompa_calore_aria_acqua", "combustibile": None})
+    low = compute(BuildingInputs(**{**base.model_dump(), "cop": 2.0}), square_meters=120)
+    high = compute(BuildingInputs(**{**base.model_dump(), "cop": 5.0}), square_meters=120)
+    assert high["ep"]["gl_nren"] < low["ep"]["gl_nren"]
+    mixed = compute(BuildingInputs(**{**base.model_dump(), "generatore_integrazione": "stufa_pellet",
+                                      "quota_integrazione_pct": 40}), square_meters=120)
+    assert mixed["ep"]["gl_nren"] != compute(base, square_meters=120)["ep"]["gl_nren"]
+    wood = compute(BuildingInputs(**{**B, "combustibile": "pellet"}), square_meters=120)
+    assert wood["ep"]["gl_ren"] > 0

@@ -204,6 +204,10 @@ class Resolved:
     raffrescamento: str
     pv_kwp: float
     vmc: str
+    cop: Optional[float] = None
+    gen2: Optional[str] = None
+    share2: float = 0.0
+    avvisi: List[str] = field(default_factory=list)
     assunzioni: List[dict] = field(default_factory=list)
 
 
@@ -234,6 +238,7 @@ def resolve_inputs(
 ) -> Resolved:
     legacy = legacy or {}
     notes: List[dict] = []
+    warnings: List[str] = []
 
     def assume(key: str, label: str, value, shown=None):
         notes.append({"campo": key, "descrizione": label, "valore": shown if shown is not None else value})
@@ -264,6 +269,9 @@ def resolve_inputs(
     elif com is not None:
         gg, zone = com.gradi_giorno, com.zona
         if b.zona_climatica and b.zona_climatica != zone:
+            warnings.append(
+                f"Zona climatica {b.zona_climatica} scelta a mano, ma {com.nome} è in zona {zone} "
+                f"({com.gradi_giorno} GG, DPR 412/93): la stima usa la zona {b.zona_climatica}.")
             zone = b.zona_climatica
             gg = climate.ZONE_DEFAULT_GG[zone]
     elif b.zona_climatica:
@@ -325,8 +333,17 @@ def resolve_inputs(
     if not generatore:
         generatore = assume("generatore", "Generatore di calore", "caldaia_tradizionale", "caldaia tradizionale")
     combustibile = b.combustibile or "metano"
-    if generatore in BOILERS and b.combustibile is None:
+    if generatore in BOILERS and combustibile in ("pellet", "legna"):
+        warnings.append("Caldaia con combustibile legna/pellet: considerata caldaia a biomassa.")
+        generatore = "caldaia_biomassa"
+    elif generatore in BOILERS and b.combustibile is None:
         assume("combustibile", "Combustibile", "metano")
+    elif generatore not in BOILERS and b.combustibile in ("metano", "gpl", "gasolio") \
+            and generatore != "caldaia_biomassa":
+        warnings.append(f"Combustibile {b.combustibile} ignorato: vale solo per le caldaie "
+                        f"(il generatore indicato è {generatore.replace('_', ' ')}).")
+    if generatore not in BOILERS:
+        combustibile = "metano"  # non usato: il vettore dipende dal generatore
     anno_gen = b.anno_generatore or legacy.get("generator_year") or assume(
         "anno_generatore", "Anno installazione generatore", max(anno, 2005))
     impianto = b.impianto or ("autonomo")
@@ -353,6 +370,11 @@ def resolve_inputs(
         solare_termico=bool(b.solare_termico), raffrescamento=raffrescamento,
         pv_kwp=float(b.fotovoltaico_kwp or 0.0), vmc=b.vmc or "nessuna",
         assunzioni=notes,
+        cop=b.cop if generatore in HEAT_PUMPS else None,
+        gen2=b.generatore_integrazione if b.generatore_integrazione != generatore else None,
+        share2=((b.quota_integrazione_pct or 30) / 100.0)
+        if b.generatore_integrazione and b.generatore_integrazione != generatore else 0.0,
+        avvisi=warnings,
     )
 
 
@@ -559,6 +581,10 @@ def generation_efficiency(r: Resolved) -> float:
         return 0.80 if y < 1990 else 0.86 if y < 2005 else 0.90
     if g == "caldaia_condensazione":
         return (1.02 if t == "pavimento" else 0.97) - (0.02 if y < 2010 else 0.0)
+    if g in HEAT_PUMPS and r.cop:
+        # COP di targa (condizioni nominali) → stagionale: -15% e correzione di zona
+        adj = PDC_ZONE_ADJ[r.zone] if g != "pompa_calore_geotermica" else 0.0
+        return max(r.cop * 0.85 + adj, 1.5)
     if g == "pompa_calore_aria_acqua":
         base = {"pavimento": 3.6, "ventilconvettori": 3.2}.get(t, 2.7)
         return max(base + PDC_ZONE_ADJ[r.zone] - (0.4 if y < 2010 else 0.0), 1.5)
@@ -668,8 +694,18 @@ def _evaluate(r: Resolved) -> dict:
         delivered[carrier] = delivered.get(carrier, 0.0) + kwh
 
     q_h_out = q_h_nd / eta_u
-    e_h = q_h_out / eta_gn
-    ren_ambient = q_h_out - e_h if r.generatore in HEAT_PUMPS else 0.0
+    q_main = q_h_out * (1.0 - r.share2)
+    e_h = q_main / eta_gn
+    ren_ambient = q_main - e_h if r.generatore in HEAT_PUMPS else 0.0
+    if r.gen2:
+        # generatore di integrazione: copre share2 del calore con il suo rendimento
+        r2 = replace(r, generatore=r.gen2, cop=None, gen2=None, share2=0.0,
+                     combustibile=r.combustibile if r.gen2 in BOILERS else "metano")
+        q2 = q_h_out * r.share2
+        e2 = q2 / generation_efficiency(r2)
+        add(_heat_carrier(r2), e2)
+        if r.gen2 in HEAT_PUMPS:
+            ren_ambient += q2 - e2
     hydronic = r.terminali in ("radiatori", "pavimento", "ventilconvettori") and r.generatore not in HEAT_PUMPS
     aux_h = q_h_out * (0.015 if hydronic else 0.02 if r.generatore == "stufa_pellet" else 0.0)
     add(carrier_h, e_h)
@@ -807,7 +843,7 @@ def _evaluate(r: Resolved) -> dict:
             "vettore_acs": carrier_w,
             "quota_solare_acs": solar_share,
         },
-        "notes": dhw_notes,
+        "notes": r.avvisi + dhw_notes,
     }
 
 

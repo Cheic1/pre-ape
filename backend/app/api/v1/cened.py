@@ -32,7 +32,7 @@ def _owned_survey(db: Session, survey_id: UUID, user: User) -> Survey:
         Survey.user_id == user.id,
     ).first()
     if not survey:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
     return survey
 
 

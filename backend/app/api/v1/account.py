@@ -112,7 +112,7 @@ async def create_feedback(
               .count())
     if recent >= FEEDBACK_PER_DAY:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                            detail="Too many reports today")
+                            detail="Troppe segnalazioni oggi: riprova domani")
     survey_id = payload.survey_id
     if survey_id is not None:
         owned = db.query(Survey.id).filter(

@@ -62,7 +62,7 @@ class AuditEntry(BaseModel):
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
     """401 without a valid token (get_current_user), 403 for non-admins."""
     if not is_admin(current_user):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin only")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Riservato all'amministratore")
     return current_user
 
 
@@ -91,14 +91,14 @@ def _audit(
 def _get_survey(db: Session, survey_id: UUID) -> Survey:
     survey = db.query(Survey).filter(Survey.id == survey_id).first()
     if survey is None:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
     return survey
 
 
 def _get_document(db: Session, doc_id: UUID) -> SurveyDocument:
     doc = db.query(SurveyDocument).filter(SurveyDocument.id == doc_id).first()
     if doc is None:
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise HTTPException(status_code=404, detail="Documento non trovato")
     return doc
 
 
@@ -146,7 +146,7 @@ async def list_user_surveys(
 ):
     user = db.get(User, user_id)
     if user is None:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Utente non trovato")
     surveys = (
         db.query(Survey)
         .filter(Survey.user_id == user_id)
@@ -188,9 +188,9 @@ async def delete_user(
     """
     user = db.get(User, user_id)
     if user is None:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Utente non trovato")
     if user.id == admin.id:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cannot delete yourself")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Non puoi eliminare il tuo account da qui")
     if (confirm_email or "").strip().lower() != user.email.lower():
         raise HTTPException(status_code=422, detail="confirm_email does not match the user's email")
 

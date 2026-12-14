@@ -349,9 +349,9 @@ String _improvements(EnergyResult r, {bool forClient = false}) {
   <h2>Interventi migliorativi raccomandati</h2>
   <table>
     <tr><th>Intervento</th><th class="num">Classe dopo</th><th class="num">Riduzione consumi</th><th class="num">Risparmio/anno</th><th class="num">Costo indicativo</th><th class="num">Incentivo</th><th class="num">Rientro</th><th class="num">Rientro con incentivo</th></tr>
-    ${r.interventi.map((i) => '<tr${i.isGlobal ? ' style="font-weight:700"' : ''}><td>${_esc(i.intervento)}</td><td class="num"><span class="badge" style="background:${_classColors[i.classe] ?? '#667085'}">${_esc(i.classe)}</span></td><td class="num">${_n(i.riduzioneEpPct)}%</td><td class="num">${_eur(i.risparmioAnnuoEur)}</td><td class="num">${_eur(i.investimentoEur)}</td><td class="num">${i.hasIncentive ? _eur(i.incentivoEur) : '—'}</td><td class="num">${i.tempoRitornoAnni == null ? '—' : '${_n(i.tempoRitornoAnni)} anni'}</td><td class="num">${i.tempoRitornoNettoAnni == null ? (i.hasIncentive ? '&gt; 15 anni' : '—') : '${_n(i.tempoRitornoNettoAnni, 1)} anni'}</td></tr>').join('\n    ')}
+    ${r.interventi.map((i) => '<tr${i.isGlobal ? ' style="font-weight:700"' : ''}><td>${_esc(i.intervento)}</td><td class="num"><span class="badge" style="background:${_classColors[i.classe] ?? '#667085'}">${_esc(i.classe)}</span></td><td class="num">${_n(i.riduzioneEpPct)}%</td><td class="num">${_eur(i.risparmioAnnuoEur)}</td><td class="num">${_eur(i.investimentoEur)}</td><td class="num">${_clientIncentive(i)}</td><td class="num">${i.tempoRitornoAnni == null ? '—' : '${_n(i.tempoRitornoAnni)} anni'}</td><td class="num">${i.tempoRitornoNettoAnni == null ? (i.hasIncentive ? '&gt; 15 anni' : '—') : '${_n(i.tempoRitornoNettoAnni, 1)} anni'}</td></tr>').join('\n    ')}
   </table>
-  <p class="note">Costi parametrici indicativi (IVA inclusa), da verificare con preventivi. «Rientro» è al lordo degli incentivi; «Rientro con incentivo» somma al risparmio le rate annuali della detrazione.${r.noteIncentivi == null ? '' : ' ${_esc(r.noteIncentivi!)}'}</p>''';
+  <p class="note">Costi parametrici indicativi (IVA inclusa), da verificare con preventivi. «Rientro» è al lordo degli incentivi; «Rientro con incentivo» somma al risparmio le rate annuali dell'incentivo (detrazione in 10 anni o Conto Termico).${r.noteIncentivi == null ? '' : ' ${_esc(r.noteIncentivi!)}'}</p>''';
 }
 
 String _money(num v) => '€ ${v.toStringAsFixed(2).replaceAll('.', ',')}';
@@ -450,16 +450,35 @@ String _clientSummary(EnergyResult r) {
   </div>''';
 }
 
+String _clientPayback(Improvement i) {
+  final net = i.tempoRitornoNettoAnni;
+  final gross = i.tempoRitornoAnni;
+  if (i.hasIncentive) {
+    if (net != null) return 'circa ${_n(net)} anni';
+    return 'oltre 15 anni';
+  }
+  if (gross == null) return 'non si ripaga col solo risparmio';
+  if (gross > 25) return 'oltre 25 anni: conviene solo insieme ad altri lavori';
+  return 'circa ${_n(gross)} anni';
+}
+
+String _clientIncentive(Improvement i) {
+  if (!i.hasIncentive) return '—';
+  final tipo = i.incentivoTipo;
+  return tipo == null ? _eur(i.incentivoEur) : '${_eur(i.incentivoEur)}<br><span class="note">${_esc(tipo)}</span>';
+}
+
 String _clientImprovements(EnergyResult r) => '''
   <h2>Interventi che migliorerebbero la casa</h2>
   <table>
-    <tr><th>Intervento</th><th class="num">Classe dopo l'intervento</th><th class="num">Risparmio all'anno</th><th class="num">Costo indicativo</th><th class="num">Detrazione fiscale</th><th class="num">Si ripaga in</th></tr>
-    ${r.interventi.map((i) => '<tr${i.isGlobal ? ' style="font-weight:700"' : ''}><td>${_esc(i.intervento)}</td><td class="num"><span class="badge" style="background:${_classColors[i.classe] ?? '#667085'}">${_esc(i.classe)}</span></td><td class="num">${_eur(i.risparmioAnnuoEur)}</td><td class="num">${_eur(i.investimentoEur)}</td><td class="num">${i.hasIncentive ? _eur(i.incentivoEur) : '—'}</td><td class="num">${(i.tempoRitornoNettoAnni ?? i.tempoRitornoAnni) == null ? 'oltre 15 anni' : 'circa ${_n(i.tempoRitornoNettoAnni ?? i.tempoRitornoAnni)} anni'}</td></tr>').join('\n    ')}
+    <tr><th>Intervento</th><th class="num">Classe dopo l'intervento</th><th class="num">Risparmio all'anno</th><th class="num">Costo indicativo</th><th class="num">Incentivo</th><th class="num">Si ripaga in</th></tr>
+    ${r.interventi.map((i) => '<tr${i.isGlobal ? ' style="font-weight:700"' : ''}><td>${_esc(i.intervento)}</td><td class="num"><span class="badge" style="background:${_classColors[i.classe] ?? '#667085'}">${_esc(i.classe)}</span></td><td class="num">${_eur(i.risparmioAnnuoEur)}</td><td class="num">${_eur(i.investimentoEur)}</td><td class="num">${_clientIncentive(i)}</td><td class="num">${_clientPayback(i)}</td></tr>').join('\n    ')}
   </table>
-  <p class="note">Costi indicativi IVA inclusa, da confermare con preventivi. Gli
-  interventi sulle parti comuni (cappotto, facciata, copertura di un condominio)
-  richiedono la delibera dell'assemblea. La detrazione dipende dalla situazione
-  fiscale di chi paga e dalle regole in vigore.</p>''';
+  <p class="note">Costi indicativi IVA inclusa, da confermare con preventivi. «Si ripaga
+  in» tiene conto del risparmio in bolletta e, dove c'è, dell'incentivo (detrazione
+  fiscale in 10 rate oppure Conto Termico). Gli interventi sulle parti comuni (cappotto,
+  facciata, copertura di un condominio) richiedono la delibera dell'assemblea.
+  L'incentivo dipende dalla situazione fiscale di chi paga e dalle regole in vigore.</p>''';
 
 String _glossaryHtml() => '''
   <h2>Legenda delle sigle</h2>

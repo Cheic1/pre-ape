@@ -88,7 +88,7 @@ class _BodyTooLarge(HTTPException):
     body parsing (any other error would become a 400)."""
 
     def __init__(self):
-        super().__init__(status_code=413, detail="Request body too large")
+        super().__init__(status_code=413, detail="Dati troppo grandi da inviare (foto troppo pesanti?)")
 
 
 class LimitBodySizeMiddleware:
@@ -105,7 +105,7 @@ class LimitBodySizeMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        too_large = JSONResponse({"detail": "Request body too large"}, status_code=413)
+        too_large = JSONResponse({"detail": "Dati troppo grandi da inviare (foto troppo pesanti?)"}, status_code=413)
         for name, value in scope.get("headers", []):
             if name == b"content-length":
                 if value.isdigit() and int(value) > self.max_bytes:

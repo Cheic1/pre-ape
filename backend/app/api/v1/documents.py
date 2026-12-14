@@ -129,7 +129,7 @@ def _owned_survey(db: Session, survey_id: UUID, user: User) -> Survey:
         .first()
     )
     if survey is None:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
     return survey
 
 
@@ -141,7 +141,7 @@ def _owned_document(db: Session, doc_id: UUID, user: User) -> SurveyDocument:
         .first()
     )
     if doc is None:
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise HTTPException(status_code=404, detail="Documento non trovato")
     return doc
 
 

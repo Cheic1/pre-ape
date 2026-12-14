@@ -269,7 +269,7 @@ class LegalDocument(BaseModel):
 
 _unauthorized = HTTPException(
     status_code=status.HTTP_401_UNAUTHORIZED,
-    detail="Not authenticated",
+    detail="Sessione scaduta: accedi di nuovo",
     headers={"WWW-Authenticate": "Bearer"},
 )
 
@@ -283,7 +283,7 @@ def rate_limit_auth(request: Request) -> None:
     if not auth_rate_limiter.allow(key):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Rate limit exceeded for auth endpoints",
+            detail="Troppi tentativi: riprova tra un minuto",
             headers={"Retry-After": "60"},
         )
 
@@ -535,11 +535,11 @@ async def register(
 ):
     email = payload.email.strip().lower()
     if "@" not in email or email.startswith("@") or email.endswith("@"):
-        raise HTTPException(status_code=422, detail="Invalid email format")
+        raise HTTPException(status_code=422, detail="Email non valida")
 
     existing = db.query(User).filter(User.email == email).first()
     if existing is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Esiste già un account con questa email")
 
     user = User(
         id=uuid.uuid4(),
@@ -555,7 +555,7 @@ async def register(
     except IntegrityError:
         # unique email race with a concurrent register
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Esiste già un account con questa email")
     db.refresh(user)
     logger.info(f"Registered user {user.id}")
     return _token_response(user)
@@ -584,7 +584,7 @@ async def login(
     if not password_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password",
+            detail="Email o password non corretti",
             headers={"WWW-Authenticate": "Bearer"},
         )
     user.last_login = datetime.utcnow()
@@ -609,7 +609,7 @@ async def accept_terms(
 async def get_legal_document(doc: Literal["privacy", "termini", "dpa"]):
     rendered = legal.render(doc, legal.placeholder_values(settings))
     if rendered is None:  # unreachable with the Literal, kept defensive
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise HTTPException(status_code=404, detail="Documento non trovato")
     return rendered
 
 # API Endpoints (all require Authorization: Bearer <JWT>)
@@ -678,7 +678,7 @@ async def get_survey(
         Survey.user_id == current_user.id,
     ).first()
     if not survey:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
     return survey
 
 @router.put("/surveys/{survey_id}", response_model=SurveyResponse)
@@ -693,7 +693,7 @@ async def update_survey(
         Survey.user_id == current_user.id,
     ).first()
     if not survey:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
 
     update_data = survey_update.model_dump(exclude_unset=True)
     for key, value in update_data.items():
@@ -718,7 +718,7 @@ async def delete_survey(
         Survey.user_id == current_user.id,
     ).first()
     if not survey:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
 
     db.query(PhotoAnalysis).filter(PhotoAnalysis.survey_id == survey.id).delete()
     db.delete(survey)
@@ -737,7 +737,7 @@ async def create_photo_analysis(
         Survey.user_id == current_user.id,
     ).first()
     if not survey:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
 
     db_analysis = PhotoAnalysis(
         id=uuid.uuid4(),
@@ -761,7 +761,7 @@ async def get_survey_photo_analyses(
         Survey.user_id == current_user.id,
     ).first()
     if not survey:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
 
     photo_analyses = db.query(PhotoAnalysis).filter(
         PhotoAnalysis.survey_id == survey_id
@@ -779,7 +779,7 @@ async def get_survey_results(
         Survey.user_id == current_user.id,
     ).first()
     if not survey:
-        raise HTTPException(status_code=404, detail="Survey not found")
+        raise HTTPException(status_code=404, detail="Sopralluogo non trovato")
 
     # Calculate final results
     results = {

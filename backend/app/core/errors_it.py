@@ -78,6 +78,8 @@ def italian_message(err: Dict[str, Any]) -> str:
         return f"{field}: serve sì o no"
     if kind in ("literal_error", "enum"):
         expected = ctx.get("expected")
+        if isinstance(expected, str):
+            expected = expected.replace(" or ", " o ")
         return f"{field}: valore non ammesso" + (f" (ammessi: {expected})" if expected else "")
     if kind == "too_long":
         return f"{field}: troppi elementi (massimo {ctx.get('max_length')})"

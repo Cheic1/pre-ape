@@ -99,7 +99,7 @@ class TestAuth:
         assert first.status_code == 201
         second = client.post("/api/v1/auth/register", json=payload)
         assert second.status_code == 409
-        assert second.json()["detail"] == "Email already registered"
+        assert second.json()["detail"] == "Esiste già un account con questa email"
 
     def test_register_short_password_rejected(self, client):
         response = client.post(
@@ -136,7 +136,7 @@ class TestAuth:
             json={"email": email, "password": "Definitely-Wrong-1"},
         )
         assert response.status_code == 401
-        assert response.json()["detail"] == "Incorrect email or password"
+        assert response.json()["detail"] == "Email o password non corretti"
         assert response.headers.get("www-authenticate") == "Bearer"
 
     def test_login_unknown_email_same_message(self, client):
@@ -246,7 +246,7 @@ class TestSurveyEndpoints:
         headers, _ = auth_a
         response = client.get(f"/api/v1/surveys/{uuid.uuid4()}", headers=headers)
         assert response.status_code == 404
-        assert response.json()["detail"] == "Survey not found"
+        assert response.json()["detail"] == "Sopralluogo non trovato"
 
     def test_update_survey(self, client, auth_a):
         headers, _ = auth_a
@@ -278,7 +278,7 @@ class TestSurveyEndpoints:
             headers=headers,
         )
         assert response.status_code == 404
-        assert response.json()["detail"] == "Survey not found"
+        assert response.json()["detail"] == "Sopralluogo non trovato"
 
     def test_delete_survey(self, client, auth_a):
         headers, _ = auth_a
@@ -308,7 +308,7 @@ class TestIDOR:
 
         as_b = client.get(f"/api/v1/surveys/{survey_id}", headers=headers_b)
         assert as_b.status_code == 404
-        assert as_b.json()["detail"] == "Survey not found"
+        assert as_b.json()["detail"] == "Sopralluogo non trovato"
 
         as_a = client.get(f"/api/v1/surveys/{survey_id}", headers=headers_a)
         assert as_a.status_code == 200
@@ -348,7 +348,7 @@ class TestIDOR:
 
         as_b = client.get(f"/api/v1/surveys/{survey_id}/results", headers=headers_b)
         assert as_b.status_code == 404
-        assert as_b.json()["detail"] == "Survey not found"
+        assert as_b.json()["detail"] == "Sopralluogo non trovato"
 
     def test_idor_photo_analyses_list(self, client, auth_a, auth_b):
         headers_a, _ = auth_a
@@ -414,7 +414,7 @@ class TestPhotoAnalysisEndpoints:
             headers=headers_b,
         )
         assert response.status_code == 404
-        assert response.json()["detail"] == "Survey not found"
+        assert response.json()["detail"] == "Sopralluogo non trovato"
 
     def test_get_survey_photo_analyses(self, client, auth_a):
         headers, _ = auth_a
@@ -492,7 +492,7 @@ class TestSurveyResults:
         headers, _ = auth_a
         response = client.get(f"/api/v1/surveys/{uuid.uuid4()}/results", headers=headers)
         assert response.status_code == 404
-        assert response.json()["detail"] == "Survey not found"
+        assert response.json()["detail"] == "Sopralluogo non trovato"
 
     def test_get_survey_results_invalid_uuid(self, client, auth_a):
         """Malformed id -> strict 422 (contratto UUID)."""
@@ -849,7 +849,7 @@ class TestValidationContracts:
                 json={"email": bad, "password": TEST_PASSWORD, "accept_terms": True},
             )
             assert response.status_code == 422, bad
-            assert response.json()["detail"] == "Invalid email format"
+            assert response.json()["detail"] == "Email non valida"
 
     def test_wrong_password_uniform_401(self, client):
         known = f"uniform_{uuid.uuid4().hex}@{TEST_EMAIL_DOMAIN}"

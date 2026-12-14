@@ -116,12 +116,21 @@ void main() {
   });
 
   testWidgets('impianti: combustibile solo per le caldaie', (tester) async {
-    final n = await _pump(tester, const Step4Systems());
+    final n = await _pump(tester, const Step4Systems(), size: const Size(412, 4500));
     expect(find.text('Combustibile'), findsOneWidget);
+    expect(find.byKey(const ValueKey('num_cop')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('generatore_pompa_calore_aria_acqua')));
     await tester.pumpAndSettle();
     expect(n.data.building['generatore'], 'pompa_calore_aria_acqua');
     expect(find.text('Combustibile'), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('num_cop')), '3,8');
+    await tester.pump();
+    expect(n.data.building['cop'], 3.8);
+    expect(find.byKey(const ValueKey('num_quota_integrazione_pct')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('generatore_integrazione_stufa_pellet')));
+    await tester.pumpAndSettle();
+    expect(n.data.building['generatore_integrazione'], 'stufa_pellet');
+    expect(find.byKey(const ValueKey('num_quota_integrazione_pct')), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('num_fotovoltaico_kwp')), '4,5');
     await tester.pump();
     expect(n.data.building['fotovoltaico_kwp'], 4.5);

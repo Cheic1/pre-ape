@@ -159,4 +159,5 @@ def test_cened_check_heat_pump_and_pellet(client, auth_a):
     sid = create_survey(client, headers, building=pellet, cadastral=[UNIT], square_meters=90)
     z = client.get(f"/api/v1/surveys/{sid}/cened-xml?format=1.2", headers=headers)
     xml = zipfile.ZipFile(io.BytesIO(z.content)).read(zipfile.ZipFile(io.BytesIO(z.content)).namelist()[0]).decode()
-    assert "<combustibile>1</combustibile>" in xml
+    assert "<combustibile>1</combustibile>" not in xml  # 1 = metano
+    assert "<combustibile />" in xml

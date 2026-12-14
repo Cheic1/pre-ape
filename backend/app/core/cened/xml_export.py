@@ -288,6 +288,8 @@ def _terminal_20(x: _Data) -> Optional[Tuple[int, int, Optional[int]]]:
 def build_calcolo_xml_20(survey) -> CenedXml:
     """``calcolo.xml`` CENED+2.0 con i soli dati di input del sopralluogo."""
     x = _Data(survey)
+    if not x.b.numero_piani:
+        x.default("Numero piani", f"{x.r.n_piani} (default stima)")
     r = x.r
     first = x.first_unit()
 
@@ -510,7 +512,7 @@ def _zona_12(x: _Data, hu: _Unit) -> Spec:
 def _generatore_12(x: _Data) -> Spec:
     r = x.r
     if r.generatore.startswith("caldaia_biomassa") or r.generatore in ("stufa_pellet", "stufa_legna"):
-        comb = "1"  # stesso codice biomassa del generatore a biomassa (vedi caldaia_biomassa)
+        comb = ""  # il codice CENED della biomassa non è certo: lo sceglie il tecnico
     elif r.generatore.startswith("caldaia"):
         comb = COMBUSTIBILE_12.get(r.combustibile, "")
     else:
@@ -565,11 +567,15 @@ def _generatore_12(x: _Data) -> Spec:
 def build_cened_xml_12(survey) -> CenedXml:
     """File ``dati`` CENED+ 1.2 (DTD 1.0.5) con i dati del sopralluogo."""
     x = _Data(survey)
+    if not x.b.numero_piani:
+        x.default("Numero piani", f"{x.r.n_piani} (default stima)")
     r = x.r
     first = x.first_unit()
     if "generatore" in x.assumed:
         x.default("Generatore", f"{r.generatore.replace('_', ' ')} (default stima)")
-    if r.generatore.startswith("caldaia") and r.combustibile not in COMBUSTIBILE_12:
+    if r.generatore in ("caldaia_biomassa", "stufa_pellet", "stufa_legna"):
+        x.missing.append("Combustibile biomassa (pellet, legna o cippato): da scegliere in CENED")
+    elif r.generatore.startswith("caldaia") and r.combustibile not in COMBUSTIBILE_12:
         x.missing.append(f"Combustibile: {r.combustibile} (codice CENED 1.2 non certo)")
     elif "combustibile" in x.assumed:
         x.default("Combustibile", "metano (default stima)")
@@ -609,7 +615,9 @@ def build_cened_xml_12(survey) -> CenedXml:
         *_empty("tipo_funzionamento_generatori", "funzionamento_parallelo", "volume_totale",
                 "fabbisogno_totale"),
         ("generatori", [_generatore_12(x)])])
-    emissione = ("emissione", [("tipologia", term_text), ("rendimento", ""), ("descrizione_acs", "")])
+    acs_desc = ("Produzione combinata con il riscaldamento" if acs_combined else "")
+    emissione = ("emissione", [("tipologia", term_text), ("rendimento", ""),
+                               ("descrizione_acs", acs_desc)])
     distribuzione = ("distribuzione", [
         ("tipologia", ""), ("isolamento", ""),
         ("tipo_impianto", "Autonomo" if r.impianto == "autonomo" else "Centralizzato"),
@@ -676,7 +684,7 @@ def build_cened_xml_12(survey) -> CenedXml:
         *_empty("tipo_ace", "progettista_architettonico",
                 "progettista_impianto_climatizzazione", "direttore_lavori", "costruttore"),
         ("anno_di_costruzione", str(r.anno)),
-        ("numero_piani", str(x.b.numero_piani or r.n_piani)),
+        ("numero_piani", str(x.b.numero_piani or r.n_piani)),  # default segnalato sotto
         ("interventi_dopo_1976", []),
         *_empty("calcolo_ponte_termico", "calcolo_ft", "calcolo_capacita",
                 "note_involucro", "note_impianti", "note_fonti_rinnovabili"),
