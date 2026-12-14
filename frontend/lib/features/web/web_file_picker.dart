@@ -109,6 +109,7 @@ Future<String?> _readAsDataUrl(web.File file) {
 /// Fa scegliere (o registrare, [camera]) un video e ne estrae [frames]
 /// fotogrammi JPEG distribuiti sulla durata, lato browser: al server arrivano
 /// solo le immagini, mai il video.
+/// `null` se l'utente annulla, lista vuota se il video non si legge.
 Future<List<String>?> pickVideoFrames({int frames = 4, bool camera = false}) async {
   final completer = Completer<web.File?>();
   final input = web.document.createElement('input') as web.HTMLInputElement;
@@ -123,11 +124,18 @@ Future<List<String>?> pickVideoFrames({int frames = 4, bool camera = false}) asy
     }
     input.remove();
   });
+  // «Annulla» nella finestra di scelta: nessun errore, si torna alla scheda
+  input.addEventListener(
+      'cancel',
+      ((web.Event _) {
+        if (!completer.isCompleted) completer.complete(null);
+        input.remove();
+      }).toJS);
   web.document.body?.appendChild(input);
   input.click();
   final file = await completer.future;
   if (file == null) return null;
-  return _extractFrames(file, frames);
+  return await _extractFrames(file, frames) ?? const <String>[];
 }
 
 Future<List<String>?> _extractFrames(web.File file, int frames) async {

@@ -81,3 +81,110 @@ def test_endpoint(client, auth_a):
     assert r.status_code == 200 and r.json()["building"]["generatore"] == "caldaia_tradizionale"
     bad = client.post("/api/v1/dettatura", headers=headers, json={"text": "x" * 5000})
     assert bad.status_code == 422 and "Testo dettato" in bad.json()["detail"][0]["msg"]
+
+
+# --- sesto giro: errori segnalati dai geometri -----------------------------
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("word,value", [
+    ("centoventi", 120), ("ventiquattro", 24), ("settantotto", 78), ("ottantacinque", 85),
+    ("duemilaquindici", 2015), ("millenovecentosessantotto", 1968), ("centottanta", 180),
+    ("ventuno", 21), ("trecentoquaranta", 340), ("settembre", None), ("uno", None),
+])
+def test_it_number(word, value):
+    assert dettatura.it_number(word) == value
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("centoventi metri quadri", {"square_meters": 120.0}),
+    ("cento venti metri quadri", {"square_meters": 120.0}),
+    ("settantotto mq", {"square_meters": 78.0}),
+    ("altezza due virgola settanta", {"avg_height": 2.7}),
+    ("villetta costruita nel millenovecentosessantotto", {"anno_costruzione": 1968}),
+    ("costruzione 2005", {"anno_costruzione": 2005}),
+    ("caldaia a metano da ventiquattro chilowatt del duemilaquindici",
+     {"potenza_kw": 24.0, "anno_generatore": 2015}),
+    ("tre kWp di fotovoltaico", {"fotovoltaico_kwp": 3.0}),
+    ("infissi in p v c", {"telaio": "PVC"}),
+    ("serramenti in P.V.C.", {"telaio": "PVC"}),
+    ("villetta su tre piani", {"numero_piani": 3}),
+    ("2 piani riscaldati", {"numero_piani": 2}),
+    ("tetto isolato con dieci centimetri", {"isolamento_copertura_cm": 10}),
+    ("pannelli radianti", {"terminali": "pavimento"}),
+    ("muri in tufo", {"muratura": "pietra"}),
+    ("zona climatica E", {"zona_climatica": "E"}),
+])
+def test_values_spoken(text, expected):
+    r = dettatura.propose(text, NO_LLM)
+    got = {**r["building"], **r["survey"]}
+    for k, v in expected.items():
+        assert got.get(k) == v, (text, got)
+
+
+@pytest.mark.parametrize("text,key,value", [
+    ("infissi non in PVC", "telaio", None),
+    ("senza valvole termostatiche", "regolazione", None),
+    ("niente VMC", "vmc", "nessuna"),
+    ("non c'è riscaldamento a pavimento", "terminali", None),
+    ("solare termico no", "solare_termico", False),
+    ("senza aria condizionata", "raffrescamento", "nessuno"),
+    ("Non è un condominio", "tipologia", None),
+    ("caldaia non a condensazione", "generatore", "caldaia_tradizionale"),
+    ("zona climatica E", "regolazione", None),
+])
+def test_negations(text, key, value):
+    r = dettatura.propose(text, NO_LLM)
+    assert {**r["building"], **r["survey"]}.get(key) == value, (text, r["building"])
+
+
+def test_correction_uses_last_value():
+    r = dettatura.propose("dodici metri quadri... no scusa cento metri quadri", NO_LLM)
+    assert r["survey"]["square_meters"] == 100.0
+    assert any("Correzione" in a for a in r["avvisi"])
+
+
+@pytest.mark.parametrize("text,gen,gen2,quota", [
+    ("caldaia a gas metano a condensazione", "caldaia_condensazione", None, None),
+    ("Caldaia a metano, stufa a pellet come integrazione al venti per cento",
+     "caldaia_tradizionale", "stufa_pellet", 20),
+    ("Caldaia a gasolio. Radiatori elettrici in bagno.", "caldaia_tradizionale",
+     "radiatori_elettrici", None),
+    ("caldaia a gasolio, stufa a legna in cucina", "caldaia_tradizionale", "stufa_legna", None),
+    ("caldaia a condensazione dismessa, ora pompa di calore 2019", "pompa_calore_aria_acqua",
+     None, None),
+    ("pompa di calore split aria aria", "split_aria_aria", None, None),
+    ("pompa di colore", "pompa_calore_aria_acqua", None, None),
+])
+def test_generators(text, gen, gen2, quota):
+    b = dettatura.propose(text, NO_LLM)["building"]
+    assert b.get("generatore") == gen and b.get("generatore_integrazione") == gen2, b
+    assert b.get("quota_integrazione_pct") == quota
+    if gen == "caldaia_tradizionale" and "metano" in text.lower():
+        assert b["combustibile"] == "metano"
+
+
+def test_solar_acs_is_not_combined_and_heat_pump_for_acs_is_not_generator():
+    b = dettatura.propose("pannelli solari per l'acqua calda, scaldacqua a pompa di calore",
+                          NO_LLM)["building"]
+    assert b["solare_termico"] is True and b["acs"] == "pompa_calore_acs"
+    assert "generatore" not in b
+
+
+def test_comune_without_preposition_and_not_from_address():
+    assert dettatura.propose("Clusone. Villetta del 1980", NO_LLM)["building"]["comune"] == "Clusone"
+    b = dettatura.propose("in via Roma 5 a Sondrio", NO_LLM)["building"]
+    assert b["comune"] == "Sondrio"
+    assert "comune" not in dettatura.propose("Cento metri quadri", NO_LLM)["building"]
+
+
+def test_condominio_floors_are_not_heated_floors_and_warn():
+    r = dettatura.propose("condominio di sei piani, appartamento al terzo piano", NO_LLM)
+    assert "numero_piani" not in r["building"] and r["building"]["tipologia"] == "appartamento"
+    assert any("Condominio" in a for a in r["avvisi"])
+
+
+def test_implausible_values_warn():
+    r = dettatura.propose("villetta del 1800, ventiquattro mq", NO_LLM)
+    assert any("1800" in a for a in r["avvisi"]) and any("piccola" in a for a in r["avvisi"])

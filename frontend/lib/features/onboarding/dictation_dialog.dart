@@ -104,7 +104,7 @@ class _DictationDialogState extends ConsumerState<DictationDialog> {
     speech.start(
       onFinal: (t) {
         if (!mounted || t.isEmpty) return;
-        final sep = _text.text.isEmpty || _text.text.endsWith(' ') ? '' : '. ';
+        final sep = _text.text.isEmpty || _text.text.endsWith(' ') ? '' : ' ';
         setState(() {
           _text.text = '${_text.text}$sep$t';
           _partial = '';
