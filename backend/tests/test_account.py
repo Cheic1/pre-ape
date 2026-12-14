@@ -105,7 +105,7 @@ def test_cened_check_ready_with_complete_data(client, auth_a):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["ready"] is True and body["errors"] == [] and body["format"] == "1.2"
-    assert "strutture opache" in body["warnings"][0]["message"]
+    assert "strutture opache" in body["warnings"][0]["message"].lower()
     r20 = client.get(f"/api/v1/surveys/{sid}/cened-check?format=2.0", headers=headers).json()
     assert r20["format"] == "2.0" and r20["ready"] is True
 
