@@ -251,7 +251,7 @@ String buildReportHtml(SurveyData s,
   </table>
 
   ${r == null ? '' : _consumption(r)}
-  ${r == null ? '' : _improvements(r, forClient: forClient, condominio: b['tipologia'] == null || b['tipologia'] == 'appartamento' || b['impianto'] == 'centralizzato')}
+  ${r == null ? '' : _improvements(r, forClient: forClient, condominio: b['tipologia'] == 'appartamento' || b['impianto'] == 'centralizzato')}
   ${r == null || r.assunzioni.isEmpty ? '' : forClient ? _assumedNote : _assumptions(r)}
   ${forClient ? '' : _glossaryHtml()}
   ${cened == null || forClient ? '' : _cened(cened)}

@@ -29,6 +29,9 @@ class Step4Systems extends ConsumerWidget {
             const ChoiceField(fieldKey: 'generatore', label: 'Generatore', options: generatoreOpts),
             if (usesFuel(gen))
               const ChoiceField(fieldKey: 'combustibile', label: 'Combustibile', options: combustibileOpts),
+            if (gen == 'caldaia_biomassa')
+              const ChoiceField(
+                  fieldKey: 'combustibile', label: 'Combustibile', options: combustibileBiomassaOpts),
             const Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

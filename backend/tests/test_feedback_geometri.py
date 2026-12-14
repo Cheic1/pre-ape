@@ -133,3 +133,22 @@ def test_round3_warnings(client, auth_a):
 
     found = client.get("/api/v1/climate/resolve?comune=Gavirate", headers=headers)
     assert found.status_code == 200 and found.json()["zona"] == "E"
+
+
+def test_round5_warnings(client, auth_a):
+    headers, _ = auth_a
+    r = compute(BuildingInputs(**B), square_meters=0, catasto_mq=100)
+    assert any("0 m²: dato non valido, la stima usa 85" in n for n in r["note"])
+    r = compute(BuildingInputs(comune="Brescia", provincia="BS", gradi_giorno=2900), square_meters=90)
+    assert any(n.startswith("Gradi giorno 2900") for n in r["note"])
+    r = compute(BuildingInputs(**{**B, "generatore_integrazione": "stufa_legna"}), square_meters=90)
+    assert any(n.startswith("Biomassa") for n in r["note"])
+    r = compute(BuildingInputs(**{**B, "generatore": "pompa_calore_aria_acqua", "combustibile": None}),
+                square_meters=90)
+    assert any(a["campo"] == "cop" for a in r["assunzioni"])
+
+    villa = {**B, "tipologia": "villetta", "piano": "terra", "copertura": "sottotetto"}
+    sid = create_survey(client, headers, building=villa, square_meters=150, cadastral=[HOUSE])
+    msgs = [w["message"] for w in
+            client.get(f"/api/v1/surveys/{sid}/cened-check", headers=headers).json()["warnings"]]
+    assert not any("Tipo di copertura indicato" in m for m in msgs)

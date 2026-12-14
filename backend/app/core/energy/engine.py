@@ -254,9 +254,9 @@ def resolve_inputs(
                     f"{net:g} m² (85% della superficie catastale di {catasto_mq:g} m²)")
     else:
         af = assume("square_meters", "Superficie utile", 80.0, "80 m²")
-        if square_meters is not None and square_meters <= 0:
-            warnings.append("Superficie utile 0 m²: dato non valido, la stima usa 80 m². "
-                            "Inserisci la superficie misurata.")
+    if square_meters is not None and square_meters <= 0:
+        warnings.append(f"Superficie utile 0 m²: dato non valido, la stima usa {af:g} m² "
+                        "(vedi assunzioni). Inserisci la superficie misurata.")
     if af > 1000:
         warnings.append(f"Superficie utile {af:g} m²: insolita per un'unità residenziale, "
                         "verifica il dato (la stima vale per singole unità o piccoli edifici).")
@@ -272,6 +272,11 @@ def resolve_inputs(
     if b.gradi_giorno:
         gg = b.gradi_giorno
         zone = b.zona_climatica or climate.zone_for_gg(gg)
+        if com is not None and zone == com.zona and com.gradi_giorno \
+                and abs(gg - com.gradi_giorno) / com.gradi_giorno > 0.10:
+            warnings.append(
+                f"Gradi giorno {gg} inseriti a mano, ma per {com.nome} il DPR 412/93 indica "
+                f"{com.gradi_giorno} GG: la stima usa {gg}, verifica il dato.")
         if com is not None and zone != com.zona:
             warnings.append(
                 f"Zona climatica {zone} (da gradi giorno/zona inseriti a mano), ma {com.nome} è "
@@ -354,7 +359,11 @@ def resolve_inputs(
                         f"(il generatore indicato è {generatore.replace('_', ' ')}).")
     if b.generatore_integrazione and b.generatore_integrazione == generatore:
         warnings.append("Secondo generatore uguale a quello principale: ignorato.")
-    if generatore in ("caldaia_biomassa", "stufa_pellet", "stufa_legna"):
+    if generatore in HEAT_PUMPS and not b.cop:
+        assume("cop", "COP della pompa di calore", "tipico per tipo e anno",
+               "valore tipico per tipo e anno (inserisci il COP di targa)")
+    biomassa = {"caldaia_biomassa", "stufa_pellet", "stufa_legna"}
+    if generatore in biomassa or b.generatore_integrazione in biomassa:
         warnings.append("Biomassa: per legge conta quasi come rinnovabile (fattore di energia "
                         "primaria non rinnovabile 0,2), quindi la classe migliora molto anche "
                         "se l'involucro disperde. Guarda anche la qualità dell'involucro.")

@@ -112,6 +112,11 @@ const combustibileOpts = [
   Opt('legna', 'Legna', hint: 'caldaia a biomassa'),
 ];
 
+const combustibileBiomassaOpts = [
+  Opt('pellet', 'Pellet'),
+  Opt('legna', 'Legna / cippato'),
+];
+
 const integrazioneOpts = [
   Opt('stufa_pellet', 'Stufa a pellet'),
   Opt('stufa_legna', 'Stufa / camino a legna'),
