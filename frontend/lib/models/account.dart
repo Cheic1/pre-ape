@@ -139,3 +139,49 @@ class FeedbackItem {
         createdAt: DateTime.tryParse(json['created_at'] as String? ?? ''),
       );
 }
+
+/// Un campo proposto dalla dettatura (`POST /dettatura`).
+class DictationField {
+  const DictationField({
+    required this.campo,
+    required this.etichetta,
+    required this.valore,
+    this.testo,
+    this.fonte = 'regole',
+  });
+
+  factory DictationField.fromJson(Map<String, dynamic> j) => DictationField(
+        campo: j['campo'] as String,
+        etichetta: j['etichetta'] as String? ?? j['campo'] as String,
+        valore: j['valore'],
+        testo: j['testo'] as String?,
+        fonte: j['fonte'] as String? ?? 'regole',
+      );
+
+  final String campo;
+  final String etichetta;
+  final Object? valore;
+  final String? testo;
+  final String fonte;
+
+  /// Campi fuori dal blocco `building`.
+  bool get isSurveyField => campo == 'square_meters' || campo == 'avg_height';
+}
+
+/// Proposta della dettatura: niente è salvato finché il tecnico non applica.
+class DictationResult {
+  const DictationResult({required this.campi, this.fonte = 'regole', this.avvisi = const []});
+
+  factory DictationResult.fromJson(Map<String, dynamic> j) => DictationResult(
+        campi: [
+          for (final c in (j['campi'] as List? ?? const []))
+            DictationField.fromJson(Map<String, dynamic>.from(c as Map)),
+        ],
+        fonte: j['fonte'] as String? ?? 'regole',
+        avvisi: [for (final a in (j['avvisi'] as List? ?? const [])) a.toString()],
+      );
+
+  final List<DictationField> campi;
+  final String fonte;
+  final List<String> avvisi;
+}

@@ -4,6 +4,7 @@ import 'package:pre_ape/core/constants/app_colors.dart';
 import 'package:pre_ape/core/constants/app_text_styles.dart';
 import 'package:pre_ape/core/constants/app_spacing.dart';
 import 'package:pre_ape/features/account/feedback_dialog.dart';
+import 'package:pre_ape/features/onboarding/dictation_dialog.dart';
 import 'package:pre_ape/features/onboarding/survey_provider.dart';
 import 'package:pre_ape/features/widgets/energy_gauge.dart';
 import 'package:pre_ape/features/onboarding/step1_general_data.dart';
@@ -131,6 +132,12 @@ class OnboardingPage extends ConsumerWidget {
                 ),
               ],
             ),
+          ),
+          IconButton(
+            key: const ValueKey('wizard_dictation'),
+            tooltip: 'Detta il sopralluogo',
+            onPressed: () => showDictationDialog(context),
+            icon: const Icon(Icons.mic_none, color: AppColors.primary),
           ),
           IconButton(
             key: const ValueKey('wizard_feedback'),

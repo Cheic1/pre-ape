@@ -404,6 +404,11 @@ class ApiClient {
           body: profile.toJson()));
 
   /// `POST /api/v1/feedback` («Segnala un problema»).
+  /// Testo dettato → proposta di campi del sopralluogo (`POST /dettatura`).
+  Future<DictationResult> parseDictation(String text, {bool useAi = true}) async =>
+      DictationResult.fromJson(await _request('POST', '$_apiPrefix/dettatura',
+          body: {'text': text, 'use_ai': useAi}));
+
   Future<FeedbackItem> sendFeedback({
     required String message,
     String category = 'problema',
