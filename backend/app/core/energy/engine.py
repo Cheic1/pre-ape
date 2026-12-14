@@ -266,6 +266,10 @@ def resolve_inputs(
     if b.gradi_giorno:
         gg = b.gradi_giorno
         zone = b.zona_climatica or climate.zone_for_gg(gg)
+        if com is not None and zone != com.zona:
+            warnings.append(
+                f"Zona climatica {zone} (da gradi giorno/zona inseriti a mano), ma {com.nome} è "
+                f"in zona {com.zona} ({com.gradi_giorno} GG, DPR 412/93): verifica il dato.")
     elif com is not None:
         gg, zone = com.gradi_giorno, com.zona
         if b.zona_climatica and b.zona_climatica != zone:
@@ -342,6 +346,14 @@ def resolve_inputs(
             and generatore != "caldaia_biomassa":
         warnings.append(f"Combustibile {b.combustibile} ignorato: vale solo per le caldaie "
                         f"(il generatore indicato è {generatore.replace('_', ' ')}).")
+    if generatore == "caldaia_biomassa" and b.combustibile in ("metano", "gpl", "gasolio"):
+        warnings.append(f"Combustibile {b.combustibile} ignorato: la caldaia a biomassa usa "
+                        "pellet, legna o cippato.")
+    if b.cop and generatore not in HEAT_PUMPS:
+        warnings.append(f"COP {b.cop:g} ignorato: vale solo per le pompe di calore "
+                        f"(il generatore indicato è {generatore.replace('_', ' ')}).")
+    if b.quota_integrazione_pct and not b.generatore_integrazione:
+        warnings.append("Quota del secondo generatore ignorata: manca il tipo di secondo generatore.")
     if generatore not in BOILERS:
         combustibile = "metano"  # non usato: il vettore dipende dal generatore
     anno_gen = b.anno_generatore or legacy.get("generator_year") or assume(
@@ -1055,7 +1067,9 @@ def compute(
         "ep": base["ep"],
         "riferimento": base["reference"],
         "qualita_involucro_invernale": base["winter_quality"],
-        "impianto": {**base["system"], "generatore": GENERATOR_LABEL[r.generatore]},
+        "impianto": {**base["system"], "generatore": GENERATOR_LABEL[r.generatore],
+                     **({"generatore_integrazione": GENERATOR_LABEL.get(r.gen2, r.gen2),
+                         "quota_integrazione_pct": round(r.share2 * 100)} if r.gen2 else {})},
         "consumi": base["consumption"],
         "costo_annuo_eur": round(base["cost"]),
         "co2_kg_anno": round(base["co2"]),

@@ -451,15 +451,17 @@ String _clientSummary(EnergyResult r) {
 }
 
 String _clientPayback(Improvement i) {
-  final net = i.tempoRitornoNettoAnni;
-  final gross = i.tempoRitornoAnni;
-  if (i.hasIncentive) {
-    if (net != null) return 'circa ${_n(net)} anni';
-    return 'oltre 15 anni';
+  final saving = i.risparmioAnnuoEur;
+  double? years = i.hasIncentive ? i.tempoRitornoNettoAnni : i.tempoRitornoAnni;
+  if (years == null && saving > 50) {
+    // il motore calcola il rientro netto solo entro 15 anni: oltre lo stimiamo qui
+    final cost = i.investimentoEur - (i.hasIncentive ? i.incentivoEur : 0);
+    years = cost <= 0 ? 0.0 : cost / saving;
   }
-  if (gross == null) return 'non si ripaga col solo risparmio';
-  if (gross > 25) return 'oltre 25 anni: conviene solo insieme ad altri lavori';
-  return 'circa ${_n(gross)} anni';
+  if (years == null) return 'non si ripaga col solo risparmio';
+  if (years > 25) return 'oltre 25 anni: conviene solo insieme ad altri lavori';
+  if (years > 15) return 'circa ${_n(years)} anni (lungo)';
+  return 'circa ${_n(years)} anni';
 }
 
 String _clientIncentive(Improvement i) {

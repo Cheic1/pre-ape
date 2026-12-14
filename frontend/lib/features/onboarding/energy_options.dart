@@ -108,6 +108,8 @@ const combustibileOpts = [
   Opt('metano', 'Metano'),
   Opt('gpl', 'GPL'),
   Opt('gasolio', 'Gasolio'),
+  Opt('pellet', 'Pellet', hint: 'caldaia a biomassa'),
+  Opt('legna', 'Legna', hint: 'caldaia a biomassa'),
 ];
 
 const integrazioneOpts = [

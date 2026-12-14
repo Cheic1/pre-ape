@@ -92,6 +92,22 @@ def check_cened(survey, format: Literal["2.0", "1.2"] = "1.2") -> CenedCheck:
         warnings.append(CheckItem(field="address", message="Indirizzo dell'immobile mancante."))
 
     b = data.b
+    if b.piano in ("intermedio", "terra") and b.copertura:
+        warnings.append(CheckItem(
+            field="building",
+            message=f"Tipo di copertura indicato ma l'alloggio è al piano {b.piano}: il tetto "
+                    "non disperde verso l'esterno e il dato viene ignorato. Verifica il piano."))
+    if b.piano in ("intermedio", "ultimo") and b.pavimento:
+        warnings.append(CheckItem(
+            field="building",
+            message=f"Tipo di pavimento indicato ma l'alloggio è al piano {b.piano}: il solaio "
+                    "verso un altro alloggio non disperde e il dato viene ignorato. Se sotto c'è "
+                    "una cantina o un portico, scegli «piano terra» o «cielo-terra»."))
+    result = getattr(survey, "energy_result", None) or {}
+    for note in result.get("note") or []:
+        if isinstance(note, str) and note.startswith(("Zona climatica", "Combustibile", "COP",
+                                                      "Quota del secondo")):
+            warnings.append(CheckItem(field="building", message=note))
     if b.piano == "intermedio" and (b.isolamento_copertura_cm or 0) > 0:
         warnings.append(CheckItem(
             field="building",

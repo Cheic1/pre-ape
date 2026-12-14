@@ -34,7 +34,7 @@ FIELD_LABELS: Dict[str, str] = {
     "password": "Password",
     "accept_terms": "Accettazione dei termini",
     "message": "Messaggio",
-    "context": "Schermata",
+    "context": "Contesto (dove eri nell'app)",
     "logo": "Logo",
     "title": "Riferimento pratica",
     "client_name": "Cliente",

@@ -107,6 +107,28 @@ void main() {
       expect(html, isNot(contains('<td>Copertura</td>')));
     });
 
+    test('report cliente: incentivo col tipo e rientro lungo spiegato', () {
+      final data = SurveyData()
+        ..result = EnergyResult.fromJson({
+          'classe': 'E',
+          'punteggio': 33.0,
+          'interventi': [
+            {'intervento': 'Infissi', 'classe': 'E', 'risparmio_annuo_eur': 100,
+             'investimento_eur': 14000, 'incentivo_eur': 7000,
+             'incentivo_tipo': 'Ecobonus', 'tempo_ritorno_anni': 140.0},
+            {'intervento': 'Pompa di calore', 'classe': 'D', 'risparmio_annuo_eur': 400,
+             'investimento_eur': 12000, 'incentivo_eur': 6000,
+             'incentivo_tipo': 'Conto Termico 3.0', 'tempo_ritorno_netto_anni': 9.0},
+          ],
+        });
+      final html = buildReportHtml(data, forClient: true);
+      expect(html, contains('<th class="num">Incentivo</th>'));
+      expect(html, contains('Conto Termico 3.0'));
+      expect(html, contains('oltre 25 anni'));
+      expect(html, contains('circa 9 anni'));
+      expect(html, isNot(contains('oltre 15 anni')));
+    });
+
     test('logo non immagine ignorato', () {
       final html = buildReportHtml(_survey(),
           studio: const StudioProfile(

@@ -44,7 +44,7 @@ Energy estimate (DM 26/06/2015 classification, UNI/TS 11300 simplified)
   POST /api/v1/estimate  {building?, square_meters?, avg_height?, address?,
                           latitude?, longitude?}  -> 200 EnergyResult (live preview)
   GET  /api/v1/climate/comuni?q=mil           -> 200 [{comune, provincia, zona, gradi_giorno…}]
-  GET  /api/v1/climate/resolve?address=&lat=&lon= -> 200 comune | 404
+  GET  /api/v1/climate/resolve?comune=&provincia=&address=&lat=&lon= -> 200 comune | 404
 
 LLM consultant on the improvements (app.core.advisor, OpenAI-compatible LLM such
 as freellmapi; env LLM_BASE_URL / LLM_MODEL / LLM_API_KEY, empty = disabled)
@@ -362,7 +362,10 @@ class SurveyBase(BaseModel):
     generator_type: Optional[str] = Field(default=None, max_length=50)
     generator_power_kw: Optional[float] = Field(default=None, ge=0)
     generator_year: Optional[int] = Field(default=None, ge=1900, le=2100)
-    building: Optional[BuildingInputs] = None
+    building: Optional[BuildingInputs] = Field(
+        default=None,
+        description="Dati dell'edificio. In PUT il blocco va mandato completo: sostituisce "
+                    "quello salvato e i campi omessi tornano vuoti (valori tipici nella stima).")
     cadastral: Optional[List[CadastralUnit]] = Field(default=None, max_length=MAX_CADASTRAL_UNITS)
     photos: Optional[Dict[str, str]] = None
     additional_photos: Optional[List[str]] = None
@@ -476,8 +479,17 @@ def _heated_catasto_mq(survey: Survey) -> Optional[float]:
 
 def _apply_score(survey: Survey) -> None:
     """Server-side energy estimate (app.core.energy), stored with the survey."""
+    building = _building_of(survey)
+    if not building.comune:
+        # comune dalla prima unità catastale, se il tecnico l'ha scritto solo lì
+        from app.core.cened.xml_export import _parse_units
+
+        unit = next((u for u in _parse_units(survey.cadastral) if u.comune), None)
+        if unit is not None:
+            building = building.model_copy(
+                update={"comune": unit.comune, "provincia": building.provincia or unit.provincia})
     result = energy.compute(
-        _building_of(survey),
+        building,
         catasto_mq=_heated_catasto_mq(survey),
         square_meters=survey.square_meters,
         avg_height=survey.avg_height,
@@ -688,6 +700,8 @@ async def update_survey(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    """Aggiorna i campi inviati. I blocchi ``building`` e ``cadastral`` si
+    sostituiscono interi: per cambiare un solo dato rimanda il blocco completo."""
     survey = db.query(Survey).filter(
         Survey.id == survey_id,
         Survey.user_id == current_user.id,
@@ -876,12 +890,16 @@ async def search_comuni(
 @router.get("/climate/resolve")
 async def resolve_comune(
     address: Optional[str] = None,
+    comune: Optional[str] = None,
+    provincia: Optional[str] = None,
     lat: Optional[float] = None,
     lon: Optional[float] = None,
     current_user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Comune (and its climate data) for a geocoded address / coordinates."""
-    found = climate.resolve(address[:512] if address else None, lat, lon)
+    found = climate.find(comune[:100], provincia) if comune else None
+    if found is None:
+        found = climate.resolve(address[:512] if address else None, lat, lon)
     if found is None:
         raise HTTPException(status_code=404, detail="Comune non individuato")
     return found.as_dict()

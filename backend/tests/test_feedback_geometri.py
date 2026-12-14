@@ -109,3 +109,27 @@ def test_round2_cop_and_integration_generator():
     assert mixed["ep"]["gl_nren"] != compute(base, square_meters=120)["ep"]["gl_nren"]
     wood = compute(BuildingInputs(**{**B, "combustibile": "pellet"}), square_meters=120)
     assert wood["ep"]["gl_ren"] > 0
+
+
+def test_round3_warnings(client, auth_a):
+    headers, _ = auth_a
+    r = compute(BuildingInputs(comune="Brescia", provincia="BS", gradi_giorno=900), square_meters=90)
+    assert any(n.startswith("Zona climatica") for n in r["note"])
+    r = compute(BuildingInputs(**{**B, "cop": 3.5}), square_meters=90)
+    assert any(n.startswith("COP 3.5 ignorato") for n in r["note"])
+
+    b = {k: v for k, v in B.items() if k not in ("comune", "provincia")}
+    b.update(tipologia="appartamento", piano="intermedio", copertura="sottotetto",
+             zona_climatica="B", generatore_integrazione="stufa_pellet", quota_integrazione_pct=30)
+    sid = create_survey(client, headers, building=b, square_meters=90, cadastral=[HOUSE])
+    survey = client.get(f"/api/v1/surveys/{sid}", headers=headers).json()
+    assert survey["energy_result"]["clima"]["comune"]["comune"] == "Mortara"  # dal catasto
+    assert survey["energy_result"]["impianto"]["quota_integrazione_pct"] == 30
+    msgs = [w["message"] for w in
+            client.get(f"/api/v1/surveys/{sid}/cened-check", headers=headers).json()["warnings"]]
+    assert any("Tipo di copertura indicato" in m for m in msgs)
+    assert any("Secondo generatore" in m for m in msgs)
+    assert any(m.startswith("Zona climatica B") for m in msgs)
+
+    found = client.get("/api/v1/climate/resolve?comune=Gavirate", headers=headers)
+    assert found.status_code == 200 and found.json()["zona"] == "E"

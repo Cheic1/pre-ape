@@ -573,6 +573,9 @@ def build_cened_xml_12(survey) -> CenedXml:
     first = x.first_unit()
     if "generatore" in x.assumed:
         x.default("Generatore", f"{r.generatore.replace('_', ' ')} (default stima)")
+    if r.gen2:
+        x.missing.append(f"Secondo generatore: {r.gen2.replace('_', ' ')} "
+                         f"({round(r.share2 * 100)}% del calore)")
     if r.generatore in ("caldaia_biomassa", "stufa_pellet", "stufa_legna"):
         x.missing.append("Combustibile biomassa (pellet, legna o cippato): da scegliere in CENED")
     elif r.generatore.startswith("caldaia") and r.combustibile not in COMBUSTIBILE_12:
