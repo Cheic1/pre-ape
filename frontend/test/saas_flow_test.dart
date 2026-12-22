@@ -398,5 +398,62 @@ void main() {
       await tester.pumpAndSettle();
       expect(requests, 1);
     });
+
+    testWidgets('password sbagliata → si può riprovare senza ricaricare',
+        (tester) async {
+      final bodies = <Map<String, dynamic>>[];
+      final api = ApiClient(
+        baseUrl: _base,
+        client: MockClient((req) async {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          bodies.add(body);
+          return body['password'] == 'giusta-123'
+              ? _json(_token)
+              : _json({'detail': 'Incorrect email or password'}, 401);
+        }),
+      );
+      late WidgetRef ref;
+      await tester.pumpWidget(ProviderScope(
+        overrides: [apiClientProvider.overrideWithValue(api)],
+        child: MaterialApp(home: Consumer(builder: (context, r, _) {
+          ref = r;
+          return const LoginPage();
+        })),
+      ));
+
+      final email = find.byKey(const ValueKey('login_email'));
+      final password = find.byKey(const ValueKey('login_password'));
+      await tester.enterText(email, 'geo@example.com');
+      await tester.enterText(password, 'sbagliata');
+      // invio dalla tastiera ("Fatto"/Invio), come da telefono
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(bodies, hasLength(1));
+      expect(find.text('Email o password non corretti.'), findsOneWidget);
+      // email conservata, password vuota e non più a fuoco: il tocco
+      // successivo apre una nuova sessione di tastiera
+      final emailField = tester.widget<EditableText>(
+          find.descendant(of: email, matching: find.byType(EditableText)));
+      final pwField = tester.widget<EditableText>(
+          find.descendant(of: password, matching: find.byType(EditableText)));
+      expect(emailField.controller.text, 'geo@example.com');
+      expect(pwField.controller.text, isEmpty);
+      expect(pwField.focusNode.hasFocus, isFalse);
+      final submit =
+          tester.widget<FilledButton>(find.byKey(const ValueKey('login_submit')));
+      expect(submit.onPressed, isNotNull);
+
+      await tester.tap(password);
+      await tester.pump();
+      expect(pwField.focusNode.hasFocus, isTrue);
+      await tester.enterText(password, 'giusta-123');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(bodies, hasLength(2));
+      expect(bodies.last['email'], 'geo@example.com');
+      expect(ref.read(authProvider).status, AuthStatus.signedIn);
+    });
   });
 }

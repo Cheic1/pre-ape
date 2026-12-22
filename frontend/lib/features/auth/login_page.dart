@@ -34,14 +34,20 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_registerMode && !_acceptTerms) return;
+    // Sul web da telefono, dopo "Invio" la tastiera si chiude ma il campo
+    // resta a fuoco: toccarlo di nuovo non la riapre e la password non si
+    // può più correggere senza ricaricare. Togliere il fuoco qui fa sì che
+    // il tocco successivo apra una nuova sessione di input.
+    FocusManager.instance.primaryFocus?.unfocus();
     final auth = ref.read(authProvider);
-    if (_registerMode) {
-      if (!_acceptTerms) return;
-      await auth.register(_email.text, _password.text,
-          name: _name.text, acceptTerms: true);
-    } else {
-      await auth.login(_email.text, _password.text);
-    }
+    final ok = _registerMode
+        ? await auth.register(_email.text, _password.text,
+            name: _name.text, acceptTerms: true)
+        : await auth.login(_email.text, _password.text);
+    // Accesso fallito: l'email resta, la password va riscritta da capo
+    // (con i caratteri nascosti correggerla a metà non ha senso).
+    if (!ok && mounted && !_registerMode) _password.clear();
   }
 
   void _toggleMode() {
