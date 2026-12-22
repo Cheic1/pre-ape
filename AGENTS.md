@@ -33,7 +33,7 @@ SaaS MVP for surveyors (geometri): login → list of site surveys → 6-step wiz
 
 ## Frontend
 
-- `lib/main.dart` → `AuthGate` (must stay inside `ProviderScope`): `LoginPage` (`features/auth/`) or `SurveyListPage` (`features/surveys/`); the wizard `OnboardingPage` is pushed on top. `authProvider` persists the JWT with shared_preferences; any `UnauthorizedException` → `handleUnauthorized()` (pop to first route).
+- `lib/main.dart` → `AuthGate` (must stay inside `ProviderScope`): signed out → `LandingPage` (`features/landing/`, presentation; "Accedi" → `LoginPage`, "Prova gratis" → registration only when privacy + termini are `complete`, otherwise a dialog with the contact placeholder `kLandingContatto`; logout/expired session → `LoginPage`), signed in → `SurveyListPage` (`features/surveys/`); the wizard `OnboardingPage` is pushed on top. Landing screenshots in `assets/images/landing/` are real screens of the demo sample survey. `authProvider` persists the JWT with shared_preferences; any `UnauthorizedException` → `handleUnauthorized()` (pop to first route).
 - Wizard state: `features/onboarding/survey_provider.dart` (`SurveyNotifier`: `startNew`, `loadFrom(SurveyRead)`, `toWire`, `save(api, complete:)`, `dirty`). `windowType` is `"<frame> <glass>"` client-side ↔ `window_frame`/`window_glass` on the wire. Save/exit UI via `features/onboarding/survey_save.dart`.
 - Wire DTOs `lib/models/survey.dart`, client `lib/services/api_client.dart` (inject `http.Client`; tests use `MockClient`).
 - Tests in `frontend/test/` (scoring, report, media, API client, SaaS flow, wizard steps, widgets): `flutter test`.
