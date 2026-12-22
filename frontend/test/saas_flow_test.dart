@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:pre_ape/features/auth/auth_provider.dart';
 import 'package:pre_ape/features/auth/login_page.dart';
+import 'package:pre_ape/features/legal/registration_status.dart';
 import 'package:pre_ape/features/onboarding/survey_provider.dart';
 import 'package:pre_ape/models/survey.dart';
 import 'package:pre_ape/services/api_client.dart';
@@ -364,7 +365,10 @@ void main() {
         }),
       );
       await tester.pumpWidget(ProviderScope(
-        overrides: [apiClientProvider.overrideWithValue(api)],
+        overrides: [
+          apiClientProvider.overrideWithValue(api),
+          registrationOpenProvider.overrideWith((ref) async => true),
+        ],
         child: const MaterialApp(home: LoginPage()),
       ));
 
@@ -454,6 +458,56 @@ void main() {
       expect(bodies, hasLength(2));
       expect(bodies.last['email'], 'geo@example.com');
       expect(ref.read(authProvider).status, AuthStatus.signedIn);
+    });
+    Future<List<http.Request>> pumpLogin(WidgetTester tester,
+        {required bool legalComplete}) async {
+      final seen = <http.Request>[];
+      final api = ApiClient(
+        baseUrl: _base,
+        client: MockClient((req) async {
+          seen.add(req);
+          if (req.url.path.startsWith('/api/v1/legal/')) {
+            return _json({
+              'doc': req.url.pathSegments.last,
+              'title': 'Documento',
+              'version': '2026-10-19',
+              'markdown': '# Documento',
+              'complete': legalComplete,
+            });
+          }
+          return _json(_token);
+        }),
+      );
+      await tester.pumpWidget(ProviderScope(
+        overrides: [apiClientProvider.overrideWithValue(api)],
+        child: const MaterialApp(home: LoginPage()),
+      ));
+      await tester.pumpAndSettle();
+      return seen;
+    }
+
+    testWidgets('dati legali incompleti: niente "Registrati gratis", '
+        'il login funziona', (tester) async {
+      final seen = await pumpLogin(tester, legalComplete: false);
+      expect(find.text('Non hai un account? Registrati gratis'), findsNothing);
+      expect(find.text('Registrazioni in apertura'), findsOneWidget);
+
+      await tester.enterText(
+          find.byKey(const ValueKey('login_email')), 'geo@example.com');
+      await tester.enterText(
+          find.byKey(const ValueKey('login_password')), 'password-lunga');
+      await tester.ensureVisible(find.byKey(const ValueKey('login_submit')));
+      await tester.tap(find.byKey(const ValueKey('login_submit')));
+      await tester.pumpAndSettle();
+      expect(seen.where((r) => r.url.path == '/api/v1/auth/login'), hasLength(1));
+      expect(seen.where((r) => r.url.path == '/api/v1/auth/register'), isEmpty);
+    });
+
+    testWidgets('dati legali completi: "Registrati gratis" torna da solo',
+        (tester) async {
+      await pumpLogin(tester, legalComplete: true);
+      expect(find.text('Non hai un account? Registrati gratis'), findsOneWidget);
+      expect(find.text('Registrazioni in apertura'), findsNothing);
     });
   });
 }

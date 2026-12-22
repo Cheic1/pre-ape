@@ -4,6 +4,7 @@ import 'package:pre_ape/core/constants/app_colors.dart';
 import 'package:pre_ape/core/constants/app_spacing.dart';
 import 'package:pre_ape/core/constants/app_text_styles.dart';
 import 'package:pre_ape/features/auth/auth_provider.dart';
+import 'package:pre_ape/features/legal/registration_status.dart';
 import 'package:pre_ape/features/legal/terms_gate.dart';
 import 'package:pre_ape/models/legal.dart';
 
@@ -58,6 +59,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
+    // Nel dubbio (in caricamento o errore) la registrazione resta chiusa.
+    final registrationOpen =
+        ref.watch(registrationOpenProvider).valueOrNull ?? false;
 
     return Scaffold(
       body: SafeArea(
@@ -216,15 +220,29 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         ),
                       ),
                       const SizedBox(height: AppSpacing.sm),
-                      TextButton(
-                        onPressed: auth.busy ? null : _toggleMode,
-                        child: Text(
-                          _registerMode
-                              ? 'Hai già un account? Accedi'
-                              : 'Non hai un account? Registrati gratis',
-                          style: const TextStyle(color: AppColors.primaryGlow),
+                      if (_registerMode || registrationOpen)
+                        TextButton(
+                          key: const ValueKey('login_toggle_mode'),
+                          onPressed: auth.busy ? null : _toggleMode,
+                          child: Text(
+                            _registerMode
+                                ? 'Hai già un account? Accedi'
+                                : 'Non hai un account? Registrati gratis',
+                            style: const TextStyle(color: AppColors.primaryGlow),
+                          ),
+                        )
+                      else
+                        Padding(
+                          key: const ValueKey('login_registration_closed'),
+                          padding: const EdgeInsets.symmetric(
+                              vertical: AppSpacing.sm),
+                          child: Text(
+                            'Registrazioni in apertura',
+                            textAlign: TextAlign.center,
+                            style: AppTextStyles.bodyMedium
+                                .copyWith(color: AppColors.textSecondary),
+                          ),
                         ),
-                      ),
                       const SizedBox(height: AppSpacing.sm),
                       const Center(
                         child: LegalLink(LegalDoc.privacy,
