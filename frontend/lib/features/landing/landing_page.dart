@@ -12,28 +12,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pre_ape/core/constants/app_colors.dart';
 import 'package:pre_ape/core/constants/app_spacing.dart';
 import 'package:pre_ape/core/constants/app_text_styles.dart';
-import 'package:pre_ape/features/auth/auth_provider.dart';
 import 'package:pre_ape/features/legal/legal_page.dart';
+import 'package:pre_ape/features/legal/registration_status.dart';
 import 'package:pre_ape/models/legal.dart';
 
 // SEGNAPOSTO da sostituire prima della pubblicazione.
 const kLandingContatto = '[CONTATTO DA INSERIRE]';
 const kLandingPrezzo = '[PREZZO DA DEFINIRE]';
-
-/// True quando informativa privacy e termini d'uso non hanno più segnaposto:
-/// solo allora si apre la registrazione da "Prova gratis".
-final registrationOpenProvider = FutureProvider<bool>((ref) async {
-  final api = ref.watch(apiClientProvider);
-  try {
-    final docs = await Future.wait([
-      api.getLegalDocument(LegalDoc.privacy),
-      api.getLegalDocument(LegalDoc.termini),
-    ]);
-    return docs.every((d) => d.complete);
-  } catch (_) {
-    return false;
-  }
-});
 
 class LandingPage extends ConsumerWidget {
   const LandingPage({super.key, required this.onLogin, required this.onRegister});
