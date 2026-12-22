@@ -9,7 +9,13 @@ import 'package:pre_ape/models/legal.dart';
 
 /// Accesso / registrazione del tecnico.
 class LoginPage extends ConsumerStatefulWidget {
-  const LoginPage({super.key});
+  const LoginPage({super.key, this.initialRegister = false, this.onBack});
+
+  /// Apre direttamente il modulo di registrazione.
+  final bool initialRegister;
+
+  /// Se presente, mostra la freccia per tornare alla presentazione.
+  final VoidCallback? onBack;
 
   @override
   ConsumerState<LoginPage> createState() => _LoginPageState();
@@ -20,7 +26,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _name = TextEditingController();
-  bool _registerMode = false;
+  late bool _registerMode = widget.initialRegister;
   bool _obscure = true;
   bool _acceptTerms = false;
 
@@ -60,6 +66,18 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final auth = ref.watch(authProvider);
 
     return Scaffold(
+      appBar: widget.onBack == null
+          ? null
+          : AppBar(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              leading: IconButton(
+                key: const ValueKey('login_back'),
+                tooltip: 'Torna alla presentazione',
+                icon: const Icon(Icons.arrow_back),
+                onPressed: widget.onBack,
+              ),
+            ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
