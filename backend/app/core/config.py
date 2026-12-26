@@ -124,6 +124,10 @@ class Settings(BaseSettings):
     LEGAL_FORO_COMPETENTE: str = Field(default="", description="foro competente (es. 'Milano')")
     LEGAL_DATA_EFFICACIA: str = Field(default="", description="data di efficacia dei documenti")
 
+    # Sito di presentazione su "/": email mostrata nel riquadro "Vuoi provarlo?".
+    # Vuota = il riquadro non compare.
+    SITE_CONTACT_EMAIL: str = Field(default="", description="email di contatto del sito")
+
     # Rate limiting (auth endpoints, per client IP)
     AUTH_RATE_LIMIT_PER_MINUTE: int = 10
     

@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Demo · PreApe</title>
+  <meta name="description" content="Guarda PreApe su una pratica di esempio: i sei passi del sopralluogo, la classe stimata e gli interventi. Senza registrazione.">
+  <meta name="theme-color" content="#0D1117">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/site.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar__inner">
+      <a class="brand" href="/" aria-label="PreApe, pagina iniziale">
+        <span class="brand__mark" aria-hidden="true">E</span>
+        <span class="brand__name">PreApe</span>
+      </a>
+      <nav class="nav" aria-label="Sezioni">
+        <a href="/#come-funziona">Come funziona</a>
+        <a href="/#funzioni">Funzioni</a>
+        <a href="/#domande">Domande</a>
+        <a href="/demo" aria-current="page">Demo</a>
+        <a href="/chi-sono">Chi sono</a>
+      </nav>
+      <a class="btn btn--primary btn--sm" href="/app/">Accedi</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero hero--short">
+      <div class="wrap about">
+        <p class="eyebrow">Demo</p>
+        <h1>Guarda PreApe al lavoro.</h1>
+        <p class="lead">Segui un sopralluogo dall'inizio alla fine, poi prova gli interventi e guarda come cambia la classe. Non serve registrarsi.</p>
+        <p class="note">Clienti, indirizzi e immobili sono <strong>inventati</strong>. I risultati sono calcolati dal motore di PreApe.</p>
+      </div>
+    </section>
+
+    <section class="section section--alt" id="sopralluogo">
+      <div class="wrap">
+        <h2>Il sopralluogo, passo per passo</h2>
+        <p class="section__lead">Appartamento degli anni '60 a Milano, 78 m².</p>
+        <div class="chips" role="group" aria-label="Passi del sopralluogo">
+          <button type="button" class="chip" data-passo="0" aria-pressed="true">1. Dati</button>
+          <button type="button" class="chip" data-passo="1" aria-pressed="false">2. Edificio</button>
+          <button type="button" class="chip" data-passo="2" aria-pressed="false">3. Involucro</button>
+          <button type="button" class="chip" data-passo="3" aria-pressed="false">4. Impianti</button>
+          <button type="button" class="chip" data-passo="4" aria-pressed="false">5. Foto</button>
+          <button type="button" class="chip" data-passo="5" aria-pressed="false">6. Risultati</button>
+          <button type="button" class="chip" data-passo="6" aria-pressed="false">Interventi</button>
+        </div>
+        <div class="tour" aria-live="polite">
+        <article class="tour__passo" data-pannello="0">
+          <figure class="phone"><img src="/img/demo_dati.jpg" width="585" height="1266" alt="Schermata di PreApe: dati generali"></figure>
+          <div>
+            <h3>Dati generali</h3>
+            <p>Scegli il comune e PreApe trova zona climatica e gradi giorno. I dati catastali si leggono dalla visura in PDF, poi li controlli tu.</p>
+          </div>
+        </article>
+        <article class="tour__passo" data-pannello="1" hidden>
+          <figure class="phone"><img src="/img/demo_edificio.jpg" width="585" height="1266" loading="lazy" alt="Schermata di PreApe: edificio"></figure>
+          <div>
+            <h3>Edificio</h3>
+            <p>Tipo di immobile, anno, piano e superficie. Quasi tutto si sceglie con un tocco.</p>
+          </div>
+        </article>
+        <article class="tour__passo" data-pannello="2" hidden>
+          <figure class="phone"><img src="/img/demo_involucro.jpg" width="585" height="1266" loading="lazy" alt="Schermata di PreApe: involucro"></figure>
+          <div>
+            <h3>Involucro</h3>
+            <p>Muri, spessore, isolamento e serramenti: quello che vedi e misuri durante il sopralluogo.</p>
+          </div>
+        </article>
+        <article class="tour__passo" data-pannello="3" hidden>
+          <figure class="phone"><img src="/img/demo_impianti.jpg" width="585" height="1266" loading="lazy" alt="Schermata di PreApe: impianti"></figure>
+          <div>
+            <h3>Impianti</h3>
+            <p>Riscaldamento, acqua calda, raffrescamento e rinnovabili. In questo esempio c'è una caldaia tradizionale del 1998.</p>
+          </div>
+        </article>
+        <article class="tour__passo" data-pannello="4" hidden>
+          <figure class="phone"><img src="/img/demo_foto.jpg" width="585" height="1266" loading="lazy" alt="Schermata di PreApe: rilievo fotografico"></figure>
+          <div>
+            <h3>Rilievo fotografico</h3>
+            <p>Facciata, caldaia, finestra e muro: le foto guidate restano nella pratica insieme alle note.</p>
+          </div>
+        </article>
+        <article class="tour__passo" data-pannello="5" hidden>
+          <figure class="phone"><img src="/img/demo_risultati.jpg" width="585" height="1266" loading="lazy" alt="Schermata di PreApe: la classe stimata"></figure>
+          <div>
+            <h3>La classe stimata</h3>
+            <p>L'appartamento di esempio è in classe F, con una spesa stimata di 1.295 € l'anno.</p>
+          </div>
+        </article>
+        <article class="tour__passo" data-pannello="6" hidden>
+          <figure class="phone"><img src="/img/demo_interventi.jpg" width="585" height="1266" loading="lazy" alt="Schermata di PreApe: gli interventi da proporre"></figure>
+          <div>
+            <h3>Gli interventi da proporre</h3>
+            <p>Per ogni intervento vedi la nuova classe, il costo indicativo, l'incentivo e il tempo di rientro.</p>
+          </div>
+        </article>
+        </div>
+        <div class="cta">
+          <button type="button" class="btn btn--ghost" id="indietro" disabled>Indietro</button>
+          <button type="button" class="btn btn--primary" id="avanti">Avanti</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="prova">
+      <div class="wrap">
+        <h2>Prova tu: cosa cambia con un intervento?</h2>
+        <p class="section__lead">Scegli un immobile, poi un intervento.</p>
+        <noscript><p class="note">Per questa parte serve JavaScript attivo nel browser.</p></noscript>
+        <div class="chips" id="case" role="group" aria-label="Immobile"></div>
+        <p class="section__lead" id="casa-descrizione"></p>
+        <div class="prova">
+          <div class="chips chips--col" id="interventi" role="group" aria-label="Intervento"></div>
+          <div class="card" aria-live="polite">
+            <p class="prova__titolo" id="esito-titolo"></p>
+            <div class="scala" id="scala" aria-hidden="true"></div>
+            <dl class="numeri" id="numeri"></dl>
+          </div>
+        </div>
+        <p class="note">Costi, risparmi e incentivi sono indicativi. Aliquote e requisiti vanno verificati con un tecnico abilitato. La stima non sostituisce l'APE.</p>
+      </div>
+    </section>
+
+    <section class="final">
+      <div class="wrap final__inner">
+        <h2>Hai già un account?</h2>
+        <a class="btn btn--primary" href="/app/">Accedi a PreApe</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer__inner">
+      <span>© PreApe · <a href="/">Pagina iniziale</a></span>
+      <span>Le stime di PreApe sono preliminari e non sostituiscono l'Attestato di Prestazione Energetica.</span>
+      <a href="/app/">Accedi</a>
+    </div>
+  </footer>
+  <script src="/demo-data.js"></script>
+  <script src="/demo.js"></script>
+</body>
+</html>

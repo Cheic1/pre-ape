@@ -67,7 +67,10 @@ cp .env.example .env        # poi compila SECRET_KEY, POSTGRES_PASSWORD e DOCUME
 docker compose up -d --build
 ```
 
-- App + API su `http://127.0.0.1:7032`; il database **non** è esposto.
+- Sito di presentazione su `http://127.0.0.1:7032/`, app su `/app/`, API su
+  `/api/v1`; il database **non** è esposto. Il pulsante «Accedi» del sito porta
+  all'app. Per mostrare un'email di contatto sul sito imposta
+  `SITE_CONTACT_EMAIL` nel `.env` (vuota = il riquadro contatti non compare).
 - Sopravvive ai riavvii (`restart: unless-stopped`); dati nel volume `pgdata`.
 - Per pubblicarla su `https://preape.cheic2.it`: nel pannello **CTM** aggiungi
   il servizio `preape` → porta `7032`, host `localhost` (CTM crea il Proxy Host

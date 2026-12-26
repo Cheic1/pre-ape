@@ -139,14 +139,13 @@ except GET /admin/audit writes an admin_audit_log row (same transaction).
 Errors: FastAPI default shape {"detail": ...} — 422 validation, 401 auth,
 404 not found OR not owned, 409 duplicate email, 429 rate limited.
 """
-from fastapi import APIRouter, HTTPException, Depends, status, BackgroundTasks, Request
+from fastapi import APIRouter, HTTPException, Depends, status, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from typing import List, Literal, Optional, Dict, Any
 from uuid import UUID
 import uuid
-import asyncio
 import logging
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -606,7 +605,6 @@ async def get_legal_document(doc: Literal["privacy", "termini", "dpa"]):
 @router.post("/surveys", response_model=SurveyResponse, status_code=status.HTTP_201_CREATED)
 async def create_survey(
     survey: SurveyCreate,
-    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -619,10 +617,6 @@ async def create_survey(
     db.add(db_survey)
     db.commit()
     db.refresh(db_survey)
-
-    # Background task for AI analysis
-    if survey.generator_type:
-        background_tasks.add_task(analyze_generator_photo, db_survey.id)
 
     logger.info(f"Created survey with ID: {db_survey.id} for user {current_user.id}")
     return db_survey
@@ -875,24 +869,6 @@ async def resolve_comune(
     if found is None:
         raise HTTPException(status_code=404, detail="Comune non individuato")
     return found.as_dict()
-
-
-async def analyze_generator_photo(survey_id: str):
-    logger.info(f"Starting AI analysis for survey {survey_id}")
-
-    try:
-        # TODO: Implement AI photo analysis
-        # This would involve:
-        # 1. Loading the photo file
-        # 2. Sending to AI model (LLaVA via Ollama)
-        # 3. Parsing the response
-        # 4. Updating the survey with extracted data
-
-        await asyncio.sleep(1)  # Simulate processing time
-
-        logger.info(f"Completed AI analysis for survey {survey_id}")
-    except Exception as e:
-        logger.error(f"Error in AI analysis for survey {survey_id}: {str(e)}")
 
 
 # Sub-routers (imported last: they depend on get_db / get_current_user above).
