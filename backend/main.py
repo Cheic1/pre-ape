@@ -220,6 +220,9 @@ if (STATIC_DIR / "index.html").is_file() or (_APP_DIR / "index.html").is_file():
                 return HTMLResponse(_site_html, headers=_NO_CACHE)
             return RedirectResponse("/app/", status_code=307)
         found = _static_file(STATIC_DIR, full_path)
+        if not found and "." not in full_path.rsplit("/", 1)[-1]:
+            # clean URLs for the site pages: /chi-sono -> chi-sono.html
+            found = _static_file(STATIC_DIR, full_path.rstrip("/") + ".html")
         if found:
             return FileResponse(found, headers=_NO_CACHE)
         if _site_404.is_file():

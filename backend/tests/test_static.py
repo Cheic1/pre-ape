@@ -136,3 +136,12 @@ def test_repo_site_has_login_button_and_no_leftover_placeholders():
         assert (REPO_SITE / asset).is_file()
     for img in ("passo1_dati", "passo2_involucro", "passo3_classe", "interventi"):
         assert (REPO_SITE / "img" / f"{img}.jpg").is_file()
+
+
+def test_site_pages_have_clean_urls(tmp_path, monkeypatch):
+    _build_static(tmp_path)
+    (tmp_path / "chi-sono.html").write_text("<html>chi sono</html>")
+    client = _load_main(monkeypatch, tmp_path)
+    assert "chi sono" in client.get("/chi-sono").text
+    assert "chi sono" in client.get("/chi-sono.html").text
+    assert client.get("/chi-sono-no").status_code == 404
