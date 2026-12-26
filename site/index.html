@@ -10,6 +10,7 @@
   <meta property="og:type" content="website">
   <meta property="og:locale" content="it_IT">
   <meta property="og:image" content="/img/passo3_classe.jpg">
+  <link rel="canonical" href="https://preape.cheic2.it/">
   <meta name="theme-color" content="#0D1117">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/site.css">
@@ -28,7 +29,7 @@
         <a href="/demo">Demo</a>
         <a href="/chi-sono">Chi sono</a>
       </nav>
-      <a class="btn btn--primary btn--sm" href="/app/">Accedi</a>
+      <a class="btn btn--primary btn--sm" href="/app/" data-umami-event="Accedi" data-umami-event-posizione="testata">Accedi</a>
     </div>
   </header>
 
@@ -40,7 +41,7 @@
           <h1>La classe energetica stimata già durante il sopralluogo.</h1>
           <p class="lead">Inserisci i dati dell'edificio dal telefono e PreApe calcola subito una stima preliminare della classe, da A4 a G. Poi propone gli interventi con costi, incentivi e tempo di rientro, prepara il report per il cliente e il file da importare in CENED.</p>
           <div class="cta">
-            <a class="btn btn--primary" href="/app/">Accedi a PreApe</a>
+            <a class="btn btn--primary" href="/app/" data-umami-event="Accedi" data-umami-event-posizione="apertura">Accedi a PreApe</a>
             <a class="btn btn--ghost" href="/demo">Guarda la demo</a>
           </div>
           <p class="note"><strong>Stima preliminare:</strong> non sostituisce l'Attestato di Prestazione Energetica, che resta firmato da un certificatore.</p>
@@ -153,8 +154,8 @@
         <h2>Vuoi provarlo nel tuo studio?</h2>
         <p class="section__lead">Scrivici e ti attiviamo un account. Se ce l'hai già, entra con il pulsante Accedi.</p>
         <div class="cta cta--center">
-          <a class="btn btn--primary" href="mailto:{{SITE_CONTACT_EMAIL}}?subject=Prova%20PreApe">Scrivi a {{SITE_CONTACT_EMAIL}}</a>
-          <a class="btn btn--ghost" href="/app/">Accedi</a>
+          <a data-umami-event="Scrivi email" class="btn btn--primary" href="mailto:{{SITE_CONTACT_EMAIL}}?subject=Prova%20PreApe">Scrivi a {{SITE_CONTACT_EMAIL}}</a>
+          <a class="btn btn--ghost" href="/app/" data-umami-event="Accedi" data-umami-event-posizione="contatti">Accedi</a>
         </div>
       </div>
     </section>
@@ -189,16 +190,16 @@
     <section class="final">
       <div class="wrap final__inner">
         <h2>Hai già un account?</h2>
-        <a class="btn btn--primary" href="/app/">Accedi a PreApe</a>
+        <a class="btn btn--primary" href="/app/" data-umami-event="Accedi" data-umami-event-posizione="fondo pagina">Accedi a PreApe</a>
       </div>
     </section>
   </main>
 
   <footer class="footer">
     <div class="wrap footer__inner">
-      <span>© PreApe · <a href="/demo">Demo</a> · <a href="/chi-sono">Chi sono</a></span>
+      <span>© PreApe · <a href="/demo">Demo</a> · <a href="/chi-sono">Chi sono</a><!--statistiche--> · <a href="/privacy">Privacy del sito</a><!--/statistiche--></span>
       <span>Le stime di PreApe sono preliminari e non sostituiscono l'Attestato di Prestazione Energetica.</span>
-      <a href="/app/">Accedi</a>
+      <a href="/app/" data-umami-event="Accedi" data-umami-event-posizione="piè di pagina">Accedi</a>
     </div>
   </footer>
 </body>

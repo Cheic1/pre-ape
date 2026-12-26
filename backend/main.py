@@ -170,6 +170,33 @@ def _render_site_index(raw: str, contact_email: str) -> str:
     return re.sub(r"<!--contatto-->.*?<!--/contatto-->", "", raw, flags=re.S)
 
 
+def _render_site_page(raw: str, cfg) -> str:
+    """Any page of the presentation site: contact box, visit statistics and
+    Search Console tag. Without statistics the <!--statistiche--> parts (link
+    to /privacy) go away and no third request is made by the page."""
+    page = _render_site_index(raw, cfg.SITE_CONTACT_EMAIL)
+    head = []
+    if cfg.GOOGLE_SITE_VERIFICATION:
+        code = html.escape(cfg.GOOGLE_SITE_VERIFICATION, quote=True)
+        head.append(f'<meta name="google-site-verification" content="{code}">')
+    if _site_stats_enabled(cfg):
+        src = html.escape(cfg.UMAMI_SCRIPT_URL, quote=True)
+        site_id = html.escape(cfg.UMAMI_WEBSITE_ID, quote=True)
+        head.append(
+            f'<script defer src="{src}" data-website-id="{site_id}"'
+            ' data-do-not-track="true" data-exclude-hash="true"></script>'
+        )
+    else:
+        page = re.sub(r"<!--statistiche-->.*?<!--/statistiche-->", "", page, flags=re.S)
+    if head:
+        page = page.replace("</head>", "  " + "\n  ".join(head) + "\n</head>", 1)
+    return page
+
+
+def _site_stats_enabled(cfg) -> bool:
+    return bool(cfg.UMAMI_SCRIPT_URL and cfg.UMAMI_WEBSITE_ID and cfg.SITE_CONTACT_EMAIL)
+
+
 def _static_file(root: Path, rel: str) -> Path | None:
     """File under ``root`` for the URL path ``rel``, never outside it."""
     if not rel:
@@ -190,10 +217,14 @@ if (STATIC_DIR / "index.html").is_file() or (_APP_DIR / "index.html").is_file():
     _site_index = STATIC_DIR / "index.html"
     _site_404 = STATIC_DIR / "404.html"
     _app_index = _APP_DIR / "index.html"
-    _site_html = (
-        _render_site_index(_site_index.read_text(encoding="utf-8"), settings.SITE_CONTACT_EMAIL)
-        if _site_index.is_file() else None
-    )
+    # Site pages rendered once at startup, by URL path without ".html".
+    # /privacy describes the visit statistics: it exists only when they are on.
+    _site_pages = {
+        p.stem: _render_site_page(p.read_text(encoding="utf-8"), settings)
+        for p in STATIC_DIR.glob("*.html")
+        if p.stem != "404" and (p.stem != "privacy" or _site_stats_enabled(settings))
+    }
+    _site_html = _site_pages.get("index")
 
     # HEAD too: uptime monitors and link checkers probe with it (was 405).
     @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
@@ -219,11 +250,12 @@ if (STATIC_DIR / "index.html").is_file() or (_APP_DIR / "index.html").is_file():
             if _site_html is not None:
                 return HTMLResponse(_site_html, headers=_NO_CACHE)
             return RedirectResponse("/app/", status_code=307)
+        # clean URLs for the site pages: /chi-sono -> chi-sono.html
+        page = _site_pages.get(full_path.rstrip("/").removesuffix(".html"))
+        if page is not None:
+            return HTMLResponse(page, headers=_NO_CACHE)
         found = _static_file(STATIC_DIR, full_path)
-        if not found and "." not in full_path.rsplit("/", 1)[-1]:
-            # clean URLs for the site pages: /chi-sono -> chi-sono.html
-            found = _static_file(STATIC_DIR, full_path.rstrip("/") + ".html")
-        if found:
+        if found and found.suffix != ".html":
             return FileResponse(found, headers=_NO_CACHE)
         if _site_404.is_file():
             return FileResponse(_site_404, status_code=404, headers=_NO_CACHE)

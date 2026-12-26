@@ -71,6 +71,12 @@ docker compose up -d --build
   `/api/v1`; il database **non** è esposto. Il pulsante «Accedi» del sito porta
   all'app. Per mostrare un'email di contatto sul sito imposta
   `SITE_CONTACT_EMAIL` nel `.env` (vuota = il riquadro contatti non compare).
+- Statistiche del sito (Umami, facoltative): imposta `UMAMI_SCRIPT_URL` e
+  `UMAMI_WEBSITE_ID`. Partono solo se c'è anche `SITE_CONTACT_EMAIL`, perché la
+  pagina `/privacy` deve indicare un contatto. Contano visite, provenienza,
+  campagne (`?utm_source=linkedin&utm_campaign=...`) e clic su «Accedi».
+- Google Search Console: aggiungi la proprietà «Prefisso URL», scegli «Tag HTML»
+  e metti il codice in `GOOGLE_SITE_VERIFICATION`. La mappa è `/sitemap.xml`.
 - Sopravvive ai riavvii (`restart: unless-stopped`); dati nel volume `pgdata`.
 - Per pubblicarla su `https://preape.cheic2.it`: nel pannello **CTM** aggiungi
   il servizio `preape` → porta `7032`, host `localhost` (CTM crea il Proxy Host

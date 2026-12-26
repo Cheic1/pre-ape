@@ -149,6 +149,59 @@ def test_site_pages_have_clean_urls(tmp_path, monkeypatch):
     assert client.get("/chi-sono-no").status_code == 404
 
 
+def _stats_client(tmp_path, monkeypatch, contact):
+    from app.core.config import settings
+
+    static = tmp_path / "static"
+    static.mkdir()
+    _build_static(static)
+    for page in ("index", "chi-sono", "demo", "privacy"):
+        (static / f"{page}.html").write_text((REPO_SITE / f"{page}.html").read_text(encoding="utf-8"))
+    monkeypatch.setattr(settings, "UMAMI_SCRIPT_URL", "https://visite.example.test/script.js")
+    monkeypatch.setattr(settings, "UMAMI_WEBSITE_ID", "id-di-prova")
+    return _load_main(monkeypatch, static, contact=contact)
+
+
+def test_statistics_on_site_pages_but_never_in_the_app(tmp_path, monkeypatch):
+    client = _stats_client(tmp_path, monkeypatch, "info@example.test")
+    for path in ("/", "/chi-sono", "/demo", "/demo.html", "/privacy"):
+        body = client.get(path).text
+        assert body.count('data-website-id="id-di-prova"') == 1, path
+        assert 'href="/privacy"' in body
+        assert 'data-umami-event="Accedi"' in body
+        assert "{{" not in body
+    assert "umami" not in client.get("/app/").text
+    assert "info@example.test" in client.get("/privacy").text
+
+
+def test_no_statistics_without_a_contact_for_the_privacy_notice(tmp_path, monkeypatch):
+    client = _stats_client(tmp_path, monkeypatch, "")
+    for path in ("/", "/chi-sono", "/demo"):
+        body = client.get(path).text
+        assert "data-website-id" not in body
+        assert "/privacy" not in body
+    assert client.get("/privacy").status_code == 404
+    assert client.get("/privacy.html").status_code == 404
+
+
+def test_search_console_tag(tmp_path, monkeypatch):
+    from app.core.config import settings
+
+    _build_static(tmp_path)
+    (tmp_path / "index.html").write_text("<html><head></head>sito</html>")
+    monkeypatch.setattr(settings, "GOOGLE_SITE_VERIFICATION", 'abc"><script>')
+    body = _load_main(monkeypatch, tmp_path).get("/").text
+    assert '<meta name="google-site-verification" content="abc&quot;&gt;&lt;script&gt;">' in body
+
+
+def test_sitemap_lists_existing_pages():
+    import re
+
+    urls = re.findall(r"<loc>https://preape\.cheic2\.it/([^<]*)</loc>", (REPO_SITE / "sitemap.xml").read_text())
+    assert urls and all((REPO_SITE / f"{u or 'index'}.html").is_file() for u in urls)
+    assert "sitemap.xml" in (REPO_SITE / "robots.txt").read_text()
+
+
 def test_demo_page_numbers_come_from_the_engine():
     """site/demo-data.js must match what the engine computes today.
     When it fails: cd backend && python -m app.esempi.demo_sito"""

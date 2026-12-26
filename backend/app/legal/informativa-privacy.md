@@ -80,7 +80,7 @@ Il Gestore adotta misure tecniche e organizzative adeguate al rischio (art. 32 G
 
 ## 8. Cookie e archiviazione locale
 
-Il Servizio **non usa cookie di profilazione, di marketing o di statistica** e non usa strumenti di analisi del traffico. Per mantenere l'accesso, l'app salva nel dispositivo dell'Utente (archiviazione locale del browser — *localStorage* — o memoria dell'app sui dispositivi mobili) il token di sessione e i dati minimi del profilo. Si tratta di uno strumento tecnico strettamente necessario a fornire il Servizio richiesto, per il quale non serve il consenso (art. 122 Codice privacy e Linee guida del Garante sui cookie del 10 giugno 2021). I dati vengono rimossi con il comando "Esci" o cancellando i dati del sito dal browser.
+Il Servizio **non usa cookie di profilazione, di marketing o di statistica** e l'app non usa strumenti di analisi del traffico. Le pagine pubbliche del sito di presentazione possono contare le visite con uno strumento installato sul server del Gestore, senza cookie: quando è attivo, i dettagli sono nella pagina «Privacy del sito». Per mantenere l'accesso, l'app salva nel dispositivo dell'Utente (archiviazione locale del browser — *localStorage* — o memoria dell'app sui dispositivi mobili) il token di sessione e i dati minimi del profilo. Si tratta di uno strumento tecnico strettamente necessario a fornire il Servizio richiesto, per il quale non serve il consenso (art. 122 Codice privacy e Linee guida del Garante sui cookie del 10 giugno 2021). I dati vengono rimossi con il comando "Esci" o cancellando i dati del sito dal browser.
 
 ## 9. Diritti dell'Utente
 
