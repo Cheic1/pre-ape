@@ -165,3 +165,40 @@ p { margin: 0 0 1em; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
+
+/* Demo */
+.hero--short { padding-bottom: 40px; }
+.chips { display: flex; flex-wrap: wrap; gap: 10px; margin: 24px 0; }
+.chips--col { flex-direction: column; margin: 0; }
+.chip {
+  font: inherit; font-size: .95rem; font-weight: 600; text-align: left; cursor: pointer;
+  min-height: 44px; padding: 8px 16px; border-radius: 12px;
+  color: var(--text); background: var(--surface-2); border: 1px solid var(--border);
+}
+.chip:hover { border-color: var(--text-2); }
+.chip[aria-pressed="true"] { border-color: var(--primary); background: rgba(16, 185, 129, .16); }
+.chip:focus-visible { outline: 3px solid var(--primary-glow); outline-offset: 3px; }
+button.btn { font-family: inherit; cursor: pointer; }
+button.btn:disabled { opacity: .4; cursor: default; }
+.tour__passo { display: grid; grid-template-columns: 300px 1fr; gap: 48px; align-items: center; }
+.tour__passo[hidden] { display: none; }
+.tour__passo h3 { font-size: 1.6rem; }
+.tour__passo p { color: var(--text-2); font-size: 1.1rem; max-width: 32em; }
+.prova { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; margin: 24px 0; }
+.prova .card { padding: 26px; }
+.card .prova__titolo { color: var(--text); font-size: 1.2rem; font-weight: 700; margin-bottom: 18px; }
+.scala { display: grid; gap: 4px; }
+.scala span {
+  display: flex; align-items: center; justify-content: space-between; height: 24px; padding: 0 10px;
+  border-radius: 0 12px 12px 0; font-size: .8rem; font-weight: 700; color: #fff; opacity: .3;
+}
+.scala .attiva { opacity: 1; height: 32px; font-size: 1rem; }
+.scala .prima { opacity: .65; }
+.numeri { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 24px 0 0; }
+.numeri dt { color: var(--text-2); font-size: .88rem; }
+.numeri dd { margin: 0; font-size: 1.2rem; font-weight: 700; }
+@media (max-width: 720px) {
+  .tour__passo { grid-template-columns: 1fr; gap: 24px; }
+  .tour__passo .phone { max-width: 250px; }
+  .prova { grid-template-columns: 1fr; }
+}

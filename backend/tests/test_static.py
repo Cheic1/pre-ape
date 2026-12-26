@@ -133,7 +133,8 @@ def test_repo_site_has_login_button_and_no_leftover_placeholders():
     assert "{{" not in rendered
     assert "non sostituisce" in rendered  # stima preliminare, non un APE
     assert 'href="/chi-sono"' in rendered
-    for asset in ("chi-sono.html", "site.css", "favicon.svg", "404.html", "flutter_service_worker.js"):
+    assert 'href="/demo"' in rendered
+    for asset in ("chi-sono.html", "demo.html", "demo.js", "demo-data.js", "site.css", "favicon.svg", "404.html", "flutter_service_worker.js"):
         assert (REPO_SITE / asset).is_file()
     for img in ("passo1_dati", "passo2_involucro", "passo3_classe", "interventi"):
         assert (REPO_SITE / "img" / f"{img}.jpg").is_file()
@@ -146,3 +147,23 @@ def test_site_pages_have_clean_urls(tmp_path, monkeypatch):
     assert "chi sono" in client.get("/chi-sono").text
     assert "chi sono" in client.get("/chi-sono.html").text
     assert client.get("/chi-sono-no").status_code == 404
+
+
+def test_demo_page_numbers_come_from_the_engine():
+    """site/demo-data.js must match what the engine computes today.
+    When it fails: cd backend && python -m app.esempi.demo_sito"""
+    from app.esempi.demo_sito import genera
+
+    assert (REPO_SITE / "demo-data.js").read_text(encoding="utf-8") == genera()
+
+
+def test_demo_page_images_exist_and_tour_matches_the_numbers():
+    import re
+
+    page = (REPO_SITE / "demo.html").read_text(encoding="utf-8")
+    images = re.findall(r'src="/(img/[^"]+)"', page)
+    assert len(images) == 7
+    assert all((REPO_SITE / i).is_file() for i in images)
+    data = (REPO_SITE / "demo-data.js").read_text(encoding="utf-8")
+    assert "classe F, con una spesa stimata di 1.295 €" in page
+    assert '"classe": "F",\n  "ep": 144.6,\n  "spesa": 1295' in data
