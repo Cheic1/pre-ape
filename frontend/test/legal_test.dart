@@ -12,6 +12,7 @@ import 'package:http/testing.dart';
 import 'package:pre_ape/features/auth/auth_provider.dart';
 import 'package:pre_ape/features/auth/login_page.dart';
 import 'package:pre_ape/features/legal/legal_page.dart';
+import 'package:pre_ape/features/legal/registration_status.dart';
 import 'package:pre_ape/main.dart';
 import 'package:pre_ape/services/api_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -46,7 +47,11 @@ http.Response _json(Object body, [int status = 200]) => http.Response(
     );
 
 Widget _app(ApiClient api, Widget home) => ProviderScope(
-      overrides: [apiClientProvider.overrideWithValue(api)],
+      overrides: [
+        apiClientProvider.overrideWithValue(api),
+        // registrazioni aperte (dati LEGAL_* completi): qui si prova il consenso
+        registrationOpenProvider.overrideWith((ref) async => true),
+      ],
       child: MaterialApp(home: home),
     );
 
@@ -68,6 +73,7 @@ void main() {
         }),
       );
       await tester.pumpWidget(_app(api, const LoginPage()));
+      await tester.pump(); // stato registrazioni (provider asincrono)
 
       // in modalità accesso il pulsante è attivo e la casella non c'è
       expect(_submitButton(tester).onPressed, isNotNull);
@@ -112,6 +118,7 @@ void main() {
         }),
       );
       await tester.pumpWidget(_app(api, const LoginPage()));
+      await tester.pump(); // stato registrazioni (provider asincrono)
       await tester.tap(find.text('Non hai un account? Registrati gratis'));
       await tester.pump();
       await tester.tap(find.text("Termini d'uso"));

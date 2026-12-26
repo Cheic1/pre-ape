@@ -52,3 +52,6 @@ Pods/
 .claude/worktrees/
 backups/
 backend/.e2e_static/
+
+# Credenziali locali (mai in git)
+DEMO_CREDENZIALI.txt
