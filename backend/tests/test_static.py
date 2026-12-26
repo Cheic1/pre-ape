@@ -132,7 +132,8 @@ def test_repo_site_has_login_button_and_no_leftover_placeholders():
     assert "Accedi" in rendered
     assert "{{" not in rendered
     assert "non sostituisce" in rendered  # stima preliminare, non un APE
-    for asset in ("site.css", "favicon.svg", "404.html", "flutter_service_worker.js"):
+    assert 'href="/chi-sono"' in rendered
+    for asset in ("chi-sono.html", "site.css", "favicon.svg", "404.html", "flutter_service_worker.js"):
         assert (REPO_SITE / asset).is_file()
     for img in ("passo1_dati", "passo2_involucro", "passo3_classe", "interventi"):
         assert (REPO_SITE / "img" / f"{img}.jpg").is_file()
