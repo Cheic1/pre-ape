@@ -27,6 +27,8 @@ services:
       LEGAL_SERVER_UBICAZIONE: ${LEGAL_SERVER_UBICAZIONE:-}
       LEGAL_FORO_COMPETENTE: ${LEGAL_FORO_COMPETENTE:-}
       LEGAL_DATA_EFFICACIA: ${LEGAL_DATA_EFFICACIA:-}
+      # Sito di presentazione su "/": email del riquadro contatti (vuota = nascosto)
+      SITE_CONTACT_EMAIL: ${SITE_CONTACT_EMAIL:-}
       # Agente LLM opzionale (consulente interventi + planimetria, vedi .env.example)
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_MODEL: ${LLM_MODEL:-}

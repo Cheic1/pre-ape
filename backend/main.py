@@ -1,4 +1,6 @@
+import html
 import os
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -6,7 +8,7 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy import text
 
 from app.core.config import settings
@@ -32,8 +34,9 @@ _ADDITIVE_MIGRATIONS = (
 # Max request body: 14 photos × ~1 MB data-URL + JSON fields.
 MAX_BODY_BYTES = 16 * 1024 * 1024
 
-# Built Flutter web app (Docker image copies it here). When present the API
-# also serves the SPA from "/", so web + API share one origin (no CORS).
+# Presentation site + built Flutter web app (the Docker image copies them
+# here). When present the API also serves them: site on "/", app on "/app/",
+# so web + API share one origin (no CORS).
 STATIC_DIR = Path(os.environ.get("STATIC_DIR", Path(__file__).parent / "static"))
 
 
@@ -158,23 +161,70 @@ async def health_check():
     })
 
 
-if (STATIC_DIR / "index.html").is_file():
-    _index = STATIC_DIR / "index.html"
-    _static_root = STATIC_DIR.resolve()
+def _render_site_index(raw: str, contact_email: str) -> str:
+    """Fill the contact box of the presentation page, or drop it when no
+    SITE_CONTACT_EMAIL is configured (no placeholder ever reaches visitors)."""
+    if contact_email:
+        safe = html.escape(contact_email, quote=True)
+        return raw.replace("{{SITE_CONTACT_EMAIL}}", safe)
+    return re.sub(r"<!--contatto-->.*?<!--/contatto-->", "", raw, flags=re.S)
+
+
+def _static_file(root: Path, rel: str) -> Path | None:
+    """File under ``root`` for the URL path ``rel``, never outside it."""
+    if not rel:
+        return None
+    candidate = (root / rel).resolve()
+    if candidate.is_file() and root.resolve() in candidate.parents:
+        return candidate
+    return None
+
+
+# Layout of STATIC_DIR (Docker image):
+#   index.html, site.css, img/ …  presentation site (repo dir `site/`) on "/"
+#   app/                          Flutter web build (--base-href /app/)
+_APP_DIR = STATIC_DIR / "app"
+_NO_CACHE = {"Cache-Control": "no-cache"}
+
+if (STATIC_DIR / "index.html").is_file() or (_APP_DIR / "index.html").is_file():
+    _site_index = STATIC_DIR / "index.html"
+    _site_404 = STATIC_DIR / "404.html"
+    _app_index = _APP_DIR / "index.html"
+    _site_html = (
+        _render_site_index(_site_index.read_text(encoding="utf-8"), settings.SITE_CONTACT_EMAIL)
+        if _site_index.is_file() else None
+    )
 
     # HEAD too: uptime monitors and link checkers probe with it (was 405).
     @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
-    async def spa(full_path: str):
-        """Serve the Flutter web build; unknown paths fall back to index.html."""
+    async def web(full_path: str):
+        """Presentation site on "/", Flutter app (SPA) under "/app/".
+
+        Every response is no-cache: Flutter web file names carry no content
+        hash (main.dart.js, assets/…), so without it a browser may keep
+        running the old bundle after a deploy. no-cache still allows 304.
+        """
         if full_path.startswith(("api/", "docs", "redoc", "openapi.json")):
             return JSONResponse({"detail": "Not Found"}, status_code=404)
-        candidate = (STATIC_DIR / full_path).resolve()
-        if full_path and candidate.is_file() and _static_root in candidate.parents:
-            # Flutter web file names carry no content hash (main.dart.js,
-            # assets/…): without no-cache a browser may keep running the old
-            # bundle after a deploy. no-cache still allows 304 revalidation.
-            return FileResponse(candidate, headers={"Cache-Control": "no-cache"})
-        return FileResponse(_index, headers={"Cache-Control": "no-cache"})
+        if full_path == "app":
+            return RedirectResponse("/app/", status_code=308)
+        if full_path.startswith("app/"):
+            found = _static_file(_APP_DIR, full_path[len("app/"):])
+            if found:
+                return FileResponse(found, headers=_NO_CACHE)
+            if _app_index.is_file():
+                return FileResponse(_app_index, headers=_NO_CACHE)
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        if full_path in ("", "index.html"):
+            if _site_html is not None:
+                return HTMLResponse(_site_html, headers=_NO_CACHE)
+            return RedirectResponse("/app/", status_code=307)
+        found = _static_file(STATIC_DIR, full_path)
+        if found:
+            return FileResponse(found, headers=_NO_CACHE)
+        if _site_404.is_file():
+            return FileResponse(_site_404, status_code=404, headers=_NO_CACHE)
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
 else:
     @app.get("/")
     async def root():
