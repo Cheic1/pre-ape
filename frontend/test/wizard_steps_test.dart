@@ -171,4 +171,58 @@ void main() {
     }
     expect(tester.takeException(), isNull);
   });
+
+  group('Dati minimi', () {
+    final missing = EnergyResult.fromJson({
+      ..._result.raw,
+      'dati_mancanti': [
+        {'campo': 'comune', 'descrizione': 'Zona climatica (comune non individuato)'},
+        {'campo': 'generatore', 'descrizione': 'Generatore di calore'},
+      ],
+    });
+
+    testWidgets('senza: nessuna classe, elenco di cosa manca, niente report',
+        (tester) async {
+      final n = await _pump(tester, const Step6Results(), settle: false);
+      n.loadFrom(SurveyRead(
+        id: 's-1', status: 'draft', createdAt: DateTime(2026),
+        updatedAt: DateTime(2026), energyResult: missing,
+      ));
+      await tester.pump();
+      expect(n.data.score, isNull);
+      expect(find.byKey(const ValueKey('result_class')), findsNothing);
+      expect(find.byKey(const ValueKey('missing_data')), findsOneWidget);
+      expect(find.text('Comune (o zona climatica)'), findsOneWidget);
+      final report = tester.widget<OutlinedButton>(
+          find.byKey(const ValueKey('export_report')));
+      expect(report.onPressed, isNull);
+      await tester.tap(find.byKey(const ValueKey('missing_generatore')));
+      expect(n.currentStep, 4);
+    });
+
+    testWidgets('l\'intestazione non mostra classe né EP', (tester) async {
+      final n = await _pump(tester, const OnboardingPage(), settle: false);
+      n.loadFrom(SurveyRead(
+        id: 's-1', status: 'draft', createdAt: DateTime(2026),
+        updatedAt: DateTime(2026), energyResult: missing,
+      ));
+      await tester.pump();
+      expect(find.textContaining('mancano dati per la classe'), findsOneWidget);
+      expect(find.textContaining('EP 128'), findsNothing);
+    });
+
+    testWidgets('CENED: il tasto principale è il formato 1.2, il 2.0 avvisa',
+        (tester) async {
+      await _pump(tester, const Step6Results(), settle: false);
+      expect(tester.widget(find.byKey(const ValueKey('cened_xml_1.2'))),
+          isA<FilledButton>());
+      expect(tester.widget(find.byKey(const ValueKey('cened_xml_2.0'))),
+          isA<TextButton>());
+      expect(find.textContaining('CENED+2.0 rifiuta questo file'), findsOneWidget);
+      expect(
+          tester.getTopLeft(find.byKey(const ValueKey('cened_xml_1.2'))).dy,
+          lessThan(
+              tester.getTopLeft(find.byKey(const ValueKey('cened_xml_2.0'))).dy));
+    });
+  });
 }

@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pre_ape/features/auth/auth_provider.dart';
+import 'package:pre_ape/features/onboarding/draft_store.dart';
 import 'package:pre_ape/features/onboarding/energy_options.dart';
 import 'package:pre_ape/models/energy.dart';
 import 'package:pre_ape/models/survey.dart';
@@ -74,8 +76,8 @@ class SurveyData {
   List<CadastralUnit> cadastral = [];
 
   /// Score 0–100 for the gauge (server `punteggio`), null before the first
-  /// estimate.
-  double? get score => result?.punteggio;
+  /// estimate or while the minimum data are missing.
+  double? get score => (result?.hasClass ?? false) ? result!.punteggio : null;
 
   SurveyData copyWith({
     String? surveyId,
@@ -170,6 +172,16 @@ class SurveyNotifier extends ChangeNotifier {
   // Bumped by every edit: a save only clears [dirty] if nothing changed
   // while its request was in flight.
   int _revision = 0;
+  // Bumped when another survey is loaded: an answer that arrives after that
+  // belongs to the previous one.
+  int _session = 0;
+  // `updated_at` of the server version these data come from (null = new).
+  String? _version;
+  // Photos are megabytes: a PUT carries them only when they changed.
+  int _photosRevision = 0;
+  int _savedPhotosRevision = 0;
+  String _draftId = _newDraftId();
+  Future<void>? _inFlight;
   Timer? _estimateTimer;
   int _estimateSeq = 0;
   bool _disposed = false;
@@ -183,9 +195,36 @@ class SurveyNotifier extends ChangeNotifier {
   /// True when there are changes not yet saved to the server.
   bool get dirty => _dirty;
 
-  void _touch() {
+  /// Bumped by every edit.
+  int get revision => _revision;
+
+  /// Bumped by every photo change.
+  int get photosRevision => _photosRevision;
+
+  /// Changes when another survey (or version) is loaded in the wizard.
+  int get session => _session;
+
+  /// Key of this survey's local draft.
+  String get draftId => _draftId;
+
+  static String _newDraftId() =>
+      DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+
+  void _touch({bool photos = false}) {
     _dirty = true;
     _revision++;
+    if (photos) _photosRevision++;
+  }
+
+  void _startSession({String? version}) {
+    _session++;
+    _version = version;
+    _savedPhotosRevision = _photosRevision;
+    _draftId = _newDraftId();
+    _dirty = false;
+    // A pending estimate belongs to the previous survey.
+    _estimateTimer?.cancel();
+    _estimateSeq++;
   }
 
   @override
@@ -205,7 +244,7 @@ class SurveyNotifier extends ChangeNotifier {
     _data = SurveyData();
     _currentStep = 1;
     _locationFetched = false;
-    _dirty = false;
+    _startSession();
     notifyListeners();
     _scheduleEstimate(immediate: true);
   }
@@ -232,10 +271,98 @@ class SurveyNotifier extends ChangeNotifier {
     _currentStep = 1;
     // An existing survey already has its position: never overwrite it via GPS.
     _locationFetched = true;
-    _dirty = false;
+    _startSession(version: s.version);
     notifyListeners();
-    if (data.result == null) _scheduleEstimate(immediate: true);
+    if (!(data.result?.knowsMissing ?? false)) {
+      _scheduleEstimate(immediate: true);
+    }
   }
+
+  // ── Local draft ──────────────────────────────────────────────────────
+
+  /// The unsaved state, to be kept on this device.
+  SurveyDraft toDraft() => SurveyDraft(
+        id: _draftId,
+        savedAt: DateTime.now(),
+        surveyId: _data.surveyId,
+        baseVersion: _version,
+        step: _currentStep,
+        wire: toWire(photos: _sendPhotos).toJson(),
+      );
+
+  /// Restore a local draft on top of the server version it started from
+  /// ([server] null = survey never saved). With [asCopy] it becomes a new
+  /// survey and the stored one stays as it is.
+  void loadDraft(SurveyDraft draft, {SurveyRead? server, bool asCopy = false}) {
+    if (server == null) {
+      startNew();
+    } else {
+      loadFrom(server);
+    }
+    final w = SurveyCreate.fromJson(draft.wire);
+    _data = _data.copyWith(
+      title: w.title,
+      clientName: w.clientName,
+      notes: w.notes,
+      address: w.address,
+      latitude: w.latitude,
+      longitude: w.longitude,
+      squareMeters: w.squareMeters,
+      avgHeight: w.avgHeight,
+      building: {...?w.building},
+      photos: w.photos == null ? null : {...w.photos!},
+      additionalPhotos:
+          w.additionalPhotos == null ? null : [...w.additionalPhotos!],
+      cadastral: w.cadastral == null ? null : [...w.cadastral!],
+    );
+    _draftId = draft.id;
+    _currentStep = draft.step.clamp(1, totalSteps);
+    _locationFetched = true;
+    _touch(photos: draft.hasPhotos);
+    if (asCopy) {
+      _detach();
+    }
+    notifyListeners();
+    _scheduleEstimate(immediate: true);
+  }
+
+  /// True when [draft] holds nothing that [server] does not already have (its
+  /// save got through, but the page closed before knowing it).
+  static bool draftIsStored(SurveyDraft draft, SurveyRead server) {
+    final stored = (SurveyNotifier()..loadFrom(server)).toWire().toJson();
+    Object? norm(Object? v) => switch (v) {
+          num n => n.toDouble(),
+          Map m => {
+              for (final k in m.keys.map((k) => '$k').toList()..sort())
+                k: norm(m[k]),
+            },
+          List l => l.map(norm).toList(),
+          _ => v,
+        };
+    return !draft.photosMissing &&
+        draft.wire.entries.every((e) =>
+            jsonEncode(norm(e.value)) == jsonEncode(norm(stored[e.key])));
+  }
+
+  /// Keep the current data as a new survey: the one on the server, changed
+  /// elsewhere in the meantime, is not touched.
+  void continueAsCopy() {
+    _detach();
+    _session++; // the text fields must show the new title
+    notifyListeners();
+  }
+
+  void _detach() {
+    final title = (_data.title?.trim().isNotEmpty ?? false)
+        ? _data.title!.trim()
+        : 'Sopralluogo';
+    _data = _data.copyWith(title: '$title (copia)')..surveyId = null;
+    _version = null;
+    _touch(photos: true);
+  }
+
+  bool get _sendPhotos =>
+      _data.surveyId == null || _photosRevision != _savedPhotosRevision;
 
   /// Energy-relevant subset of the survey (body of `POST /estimate`).
   Map<String, Object?> estimateBody() => <String, Object?>{
@@ -251,8 +378,9 @@ class SurveyNotifier extends ChangeNotifier {
         },
       };
 
-  /// Wire DTO for POST/PUT.
-  SurveyCreate toWire({String? status}) {
+  /// Wire DTO for POST/PUT. Without [photos] the server keeps the stored ones.
+  SurveyCreate toWire(
+      {String? status, bool photos = true, String? baseUpdatedAt}) {
     return SurveyCreate(
       title: _data.title,
       clientName: _data.clientName,
@@ -264,8 +392,9 @@ class SurveyNotifier extends ChangeNotifier {
       squareMeters: _data.squareMeters,
       avgHeight: _data.avgHeight,
       building: Map<String, Object?>.of(_data.building),
-      photos: _data.photos,
-      additionalPhotos: _data.additionalPhotos,
+      photos: photos ? _data.photos : null,
+      additionalPhotos: photos ? _data.additionalPhotos : null,
+      baseUpdatedAt: baseUpdatedAt,
       // Le unità lasciate vuote non vanno sul server.
       cadastral: [
         for (final u in _data.cadastral)
@@ -276,32 +405,65 @@ class SurveyNotifier extends ChangeNotifier {
 
   /// Save to the server (create the first time, then update).
   ///
-  /// [complete] marks the survey as `completed`. Throws [ApiException] on
-  /// failure (state untouched, still dirty).
-  Future<void> save(ApiClient api, {bool complete = false}) async {
-    if (_saving) return;
-    _saving = true;
-    notifyListeners();
-    try {
-      final body = toWire(status: complete ? 'completed' : null);
-      final revision = _revision;
-      final id = _data.surveyId;
-      final saved = id == null
-          ? await api.createSurvey(body)
-          : await api.updateSurvey(id, body);
-      // Edits made during the request are not on the server yet: keep them
-      // dirty (and keep the live estimate, which already reflects them).
-      final unchanged = revision == _revision;
-      _data = _data.copyWith(
-        surveyId: saved.id,
-        status: saved.status,
-        result: unchanged ? saved.energyResult : null,
-      );
-      if (unchanged) _dirty = false;
-    } finally {
-      _saving = false;
+  /// [complete] marks the survey as `completed`; [auto] is the background
+  /// save, which does not lock the buttons ([saving] stays false). One request
+  /// at a time: a save asked while another is in flight runs after it, and
+  /// only if something is left to save. Throws [ApiException] on failure
+  /// (state untouched, still dirty), with status 409 when the server has a
+  /// newer version.
+  Future<void> save(ApiClient api,
+      {bool complete = false, bool auto = false}) async {
+    final session = _session;
+    if (!auto) {
+      if (_saving) return;
+      _saving = true;
       notifyListeners();
     }
+    try {
+      if (_inFlight != null) {
+        while (_inFlight != null) {
+          await _inFlight;
+        }
+        if (session != _session || (!_dirty && !complete)) return;
+      }
+      final done = Completer<void>();
+      _inFlight = done.future;
+      try {
+        await _send(api, session, complete);
+      } finally {
+        _inFlight = null;
+        done.complete();
+      }
+    } finally {
+      if (!auto) _saving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _send(ApiClient api, int session, bool complete) async {
+    final id = _data.surveyId;
+    final revision = _revision;
+    final photosRevision = _photosRevision;
+    final body = toWire(
+      status: complete ? 'completed' : null,
+      photos: _sendPhotos,
+      baseUpdatedAt: id == null ? null : _version,
+    );
+    final saved = id == null
+        ? await api.createSurvey(body)
+        : await api.updateSurvey(id, body);
+    if (session != _session) return; // another survey is open now
+    // Edits made during the request are not on the server yet: keep them
+    // dirty (and keep the live estimate, which already reflects them).
+    final unchanged = revision == _revision;
+    _version = saved.version;
+    _savedPhotosRevision = photosRevision;
+    _data = _data.copyWith(
+      surveyId: saved.id,
+      status: saved.status,
+      result: unchanged ? saved.energyResult : null,
+    );
+    if (unchanged) _dirty = false;
   }
 
   // ── Live estimate ────────────────────────────────────────────────────
@@ -423,7 +585,7 @@ class SurveyNotifier extends ChangeNotifier {
     final freed = previous == null ? 0 : dataUrlBytes(previous);
     if (!_withinPhotoBudget(bytes, freedBytes: freed)) return false;
     _data = _data.copyWith(photos: {..._data.photos, slot: dataUrl});
-    _touch();
+    _touch(photos: true);
     notifyListeners();
     return true;
   }
@@ -442,7 +604,7 @@ class SurveyNotifier extends ChangeNotifier {
     _data = _data.copyWith(
       additionalPhotos: [..._data.additionalPhotos, dataUrl],
     );
-    _touch();
+    _touch(photos: true);
     notifyListeners();
     return true;
   }
@@ -454,7 +616,7 @@ class SurveyNotifier extends ChangeNotifier {
     if (index < 0 || index >= _data.additionalPhotos.length) return false;
     final updated = [..._data.additionalPhotos]..removeAt(index);
     _data = _data.copyWith(additionalPhotos: updated);
-    _touch();
+    _touch(photos: true);
     notifyListeners();
     return true;
   }
@@ -481,7 +643,7 @@ class SurveyNotifier extends ChangeNotifier {
     if (!_data.photos.containsKey(slot)) return;
     final updated = {..._data.photos}..remove(slot);
     _data = _data.copyWith(photos: updated);
-    _touch();
+    _touch(photos: true);
     notifyListeners();
   }
 

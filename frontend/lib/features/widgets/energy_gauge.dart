@@ -37,7 +37,7 @@ class EnergyClassData {
 }
 
 class EnergyGauge extends StatelessWidget {
-  /// Server score 0–100 (null = estimate not available yet).
+  /// Server score 0–100 (null = no estimate yet, or minimum data missing).
   final double? score;
   final double size;
 
@@ -99,7 +99,7 @@ class EnergyGauge extends StatelessWidget {
               if (size >= 120) ...[
                 const SizedBox(height: 4),
                 Text(
-                  score == null ? 'in calcolo' : currentClass.description,
+                  score == null ? 'non ancora disponibile' : currentClass.description,
                   style: AppTextStyles.labelMedium,
                 ),
               ],
