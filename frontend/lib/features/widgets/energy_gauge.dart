@@ -51,6 +51,9 @@ class EnergyGauge extends StatelessWidget {
   EnergyClassData get currentClass =>
       EnergyClass.classes[9 - energyClassIndexForScore(score ?? 0)];
 
+  /// Neutral while there is no class: red would look like a G.
+  Color get _accent => score == null ? AppColors.border : currentClass.color;
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -60,12 +63,12 @@ class EnergyGauge extends StatelessWidget {
         shape: BoxShape.circle,
         color: AppColors.surface,
         border: Border.all(
-          color: currentClass.color.withValues(alpha: 0.3),
+          color: _accent.withValues(alpha: 0.3),
           width: 2,
         ),
         boxShadow: [
           BoxShadow(
-            color: currentClass.color.withValues(alpha: 0.15),
+            color: _accent.withValues(alpha: 0.15),
             blurRadius: 24,
             offset: const Offset(0, 0),
           ),

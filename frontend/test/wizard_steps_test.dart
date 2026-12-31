@@ -207,7 +207,7 @@ void main() {
         updatedAt: DateTime(2026), energyResult: missing,
       ));
       await tester.pump();
-      expect(find.textContaining('mancano dati per la classe'), findsOneWidget);
+      expect(find.textContaining('mancano dati'), findsOneWidget);
       expect(find.textContaining('EP 128'), findsNothing);
     });
 

@@ -284,8 +284,8 @@ void main() {
       final n = SurveyNotifier()
         ..loadFrom(SurveyRead.fromJson(_surveyJson('s-1')));
       await _pump(tester, const CenedSheetCard(), backend.client(), notifier: n);
-      expect(find.text('Scarica XML CENED 2.0'), findsOneWidget);
-      expect(find.text('Scarica XML CENED 1.2 (formato precedente)'),
+      expect(find.text('Scarica anche il formato 2.0'), findsOneWidget);
+      expect(find.text('Scarica il file per CENED (formato 1.2)'),
           findsOneWidget);
       expect(find.textContaining('File → Importa file XML 1.2'), findsOneWidget);
       expect(find.textContaining('Il calcolo dell\'APE resta a carico di CENED'),

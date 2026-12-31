@@ -198,7 +198,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage>
                   [
                     survey.status == 'completed' ? 'Completato' : 'Bozza',
                     if (survey.result?.hasClass == false)
-                      'mancano dati per la classe'
+                      'mancano dati'
                     else if (survey.result != null)
                       'EP ${survey.result!.epGlNren.toStringAsFixed(0)} kWh/m²a',
                     if (survey.estimating) 'calcolo…',
