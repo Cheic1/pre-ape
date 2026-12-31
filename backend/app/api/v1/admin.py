@@ -19,7 +19,7 @@ from app.api.v1 import (
     SurveyResponse,
     SurveySummary,
     SurveyUpdate,
-    _apply_score,
+    _apply_update,
     _comune_name,
     _photo_count,
     get_current_user,
@@ -28,6 +28,7 @@ from app.api.v1 import (
 )
 from app.api.v1.cened import FORMAT_QUERY, CenedFormat, cened_sheet_for, cened_xml_response
 from app.api.v1.documents import DocumentMeta, document_content_response, document_meta
+from app.core import energy
 from app.core.cened.sheet import CenedSheet
 from app.models.database import AdminAuditLog, PhotoAnalysis, Survey, SurveyDocument, User
 
@@ -86,8 +87,9 @@ def _audit(
     )
 
 
-def _get_survey(db: Session, survey_id: UUID) -> Survey:
-    survey = db.query(Survey).filter(Survey.id == survey_id).first()
+def _get_survey(db: Session, survey_id: UUID, lock: bool = False) -> Survey:
+    query = db.query(Survey).filter(Survey.id == survey_id)
+    survey = (query.with_for_update() if lock else query).first()
     if survey is None:
         raise HTTPException(status_code=404, detail="Survey not found")
     return survey
@@ -158,8 +160,8 @@ async def list_user_surveys(
             client_name=s.client_name,
             address=s.address,
             square_meters=s.square_meters,
-            estimated_class=s.estimated_class,
-            energy_score=s.energy_score,
+            estimated_class=None if energy.missing_minimum(s.energy_result) else s.estimated_class,
+            energy_score=None if energy.missing_minimum(s.energy_result) else s.energy_score,
             status=s.status or "draft",
             photo_count=_photo_count(s),
             comune=_comune_name(s),
@@ -233,21 +235,15 @@ async def update_survey(
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    survey = _get_survey(db, survey_id)
-    update_data = survey_update.model_dump(exclude_unset=True)
-    for key, value in update_data.items():
-        if key == "status" and value is None:
-            continue  # same rule as PUT /surveys/{id}: null status = unchanged
-        setattr(survey, key, value)
-    _apply_score(survey)
-    survey.updated_at = datetime.utcnow()
+    survey = _get_survey(db, survey_id, lock=True)
+    fields = _apply_update(survey, survey_update)
     _audit(
         db,
         admin,
         "update_survey",
         "survey",
         survey.id,
-        {"owner_email": _owner_email(db, survey), "fields": sorted(update_data)},
+        {"owner_email": _owner_email(db, survey), "fields": fields},
     )
     db.commit()
     db.refresh(survey)

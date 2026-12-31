@@ -207,6 +207,14 @@ def test_view_update_delete_survey(client, admin, auth_a):
     row = _last_audit(admin_email)
     assert (row.action, row.target_id) == ("update_survey", survey_id)
 
+    # the admin's older version does not overwrite a newer one either
+    response = client.put(
+        f"/api/v1/admin/surveys/{survey_id}",
+        json={"title": "Vecchia", "base_updated_at": "2026-01-01T00:00:00"},
+        headers=admin_headers,
+    )
+    assert response.status_code == 409
+
     # computed fields are still rejected
     response = client.put(
         f"/api/v1/admin/surveys/{survey_id}", json={"energy_score": 1}, headers=admin_headers
