@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pre_ape/core/constants/app_colors.dart';
 import 'package:pre_ape/core/constants/app_text_styles.dart';
 import 'package:pre_ape/core/constants/app_spacing.dart';
+import 'package:pre_ape/features/onboarding/address_picker.dart';
+import 'package:pre_ape/features/onboarding/address_search.dart';
 import 'package:pre_ape/features/onboarding/catasto_section.dart';
 import 'package:pre_ape/features/onboarding/energy_options.dart';
 import 'package:pre_ape/features/onboarding/survey_provider.dart';
@@ -24,6 +26,7 @@ class Step1GeneralData extends ConsumerStatefulWidget {
 
 class _Step1GeneralDataState extends ConsumerState<Step1GeneralData> {
   bool _locationInitiated = false;
+  bool _searching = false;
   late final TextEditingController _addressController;
   late final FocusNode _addressFocus;
   late final TextEditingController _titleController;
@@ -80,7 +83,7 @@ class _Step1GeneralDataState extends ConsumerState<Step1GeneralData> {
         _buildAddressField(context, ref, survey),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          'Scrivi l\'indirizzo e premi la lente per cercarlo, oppure seleziona un punto sulla mappa.',
+          'Scrivi l\'indirizzo e premi la lente per scegliere tra gli indirizzi trovati, oppure seleziona un punto sulla mappa.',
           style: AppTextStyles.bodySmall,
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -207,6 +210,7 @@ class _Step1GeneralDataState extends ConsumerState<Step1GeneralData> {
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: TextField(
+                  key: const ValueKey('address_field'),
                   controller: _addressController,
                   focusNode: _addressFocus,
                   textInputAction: TextInputAction.search,
@@ -233,9 +237,16 @@ class _Step1GeneralDataState extends ConsumerState<Step1GeneralData> {
               ),
               IconButton(
                 tooltip: 'Cerca indirizzo sulla mappa',
-                onPressed: () => _searchAddress(ref),
-                icon: const Icon(Icons.search,
-                    color: AppColors.primary, size: 20),
+                key: const ValueKey('address_search'),
+                onPressed: _searching ? null : () => _searchAddress(ref),
+                icon: _searching
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.search,
+                        color: AppColors.primary, size: 20),
               ),
               IconButton(
                 tooltip: 'Usa la mia posizione',
@@ -256,31 +267,42 @@ class _Step1GeneralDataState extends ConsumerState<Step1GeneralData> {
     );
   }
 
-  /// Forward geocode the typed address: moves the map marker and replaces the
-  /// text with the canonical address returned by Nominatim.
+  /// Cerca l'indirizzo scritto e fa scegliere tra i risultati: il primo non
+  /// viene mai applicato da solo (potrebbe essere in un altro comune).
   Future<void> _searchAddress(WidgetRef ref) async {
     final query = _addressController.text.trim();
-    if (query.isEmpty) return;
+    if (query.isEmpty || _searching) return;
 
-    final result = await forwardGeocode(query);
+    setState(() => _searching = true);
+    final List<AddressResult>? results;
+    try {
+      results = await ref.read(addressSearchProvider)(query);
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
     if (!mounted) return;
 
-    if (result == null) {
+    if (results == null || results.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content:
-              Text('Indirizzo non trovato: prova a selezionarlo sulla mappa.'),
+        SnackBar(
+          content: Text(results == null
+              ? 'Ricerca indirizzo non disponibile: riprova o seleziona il punto sulla mappa.'
+              : 'Indirizzo non trovato: prova a selezionarlo sulla mappa.'),
           backgroundColor: AppColors.surfaceElevated,
         ),
       );
       return;
     }
 
-    ref.read(surveyProvider.notifier).updateLatLng(result.lat, result.lng);
-    ref.read(surveyProvider.notifier).updateAddress(result.name);
-    _addressController.text = result.name;
+    final chosen =
+        await showAddressPicker(context, query: query, results: results);
+    if (chosen == null || !mounted) return;
+
+    ref.read(surveyProvider.notifier).updateLatLng(chosen.lat, chosen.lng);
+    ref.read(surveyProvider.notifier).updateAddress(chosen.name);
+    _addressController.text = chosen.name;
     _addressController.selection =
-        TextSelection.collapsed(offset: result.name.length);
+        TextSelection.collapsed(offset: chosen.name.length);
   }
 
   /// Explicit GPS button: force a fresh geolocation + reverse geocode.

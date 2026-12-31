@@ -2,10 +2,11 @@
 // Only imported on web builds via the conditional import pattern.
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
+
+import 'address_search.dart';
 
 Future<({double lat, double lng})> fetchBrowserGeolocation({
   Duration timeout = const Duration(seconds: 10),
@@ -74,37 +75,18 @@ Future<String?> reverseGeocode(double lat, double lng) async {
   }
 }
 
-/// Forward geocode: turn a typed address (e.g. "Via Roma 1, Milano") into
-/// coordinates + canonical display name via Nominatim `/search`.
-/// Returns null when nothing is found or the request fails.
-Future<({double lat, double lng, String name})?> forwardGeocode(
-    String query) async {
-  try {
-    final q = Uri.encodeComponent(query);
-    final url = 'https://nominatim.openstreetmap.org/search'
-        '?format=jsonv2&limit=1&accept-language=it&q=$q';
-
-    final resp = await web.window
-        .fetch(url.toJS, web.RequestInit(method: 'GET'))
-        .toDart;
-
-    if (!resp.ok) return null;
-
-    final text = (await resp.text().toDart).toDart;
-    final decoded = jsonDecode(text);
-    if (decoded is! List || decoded.isEmpty) return null;
-    final first = decoded.first;
-    if (first is! Map) return null;
-
-    // Nominatim returns lat/lon as JSON *strings* — parse robustly.
-    final lat = double.tryParse('${first['lat']}');
-    final lng = double.tryParse('${first['lon']}');
-    final name = first['display_name'] as String?;
-    if (lat == null || lng == null || name == null || name.isEmpty) {
-      return null;
-    }
-    return (lat: lat, lng: lng, name: name);
-  } catch (_) {
-    return null;
-  }
-}
+/// Forward geocode of a typed address via Nominatim `/search`: every result
+/// found, best match first (see `address_search.dart`). Null when the search
+/// is not available (network error, refused request).
+Future<List<AddressResult>?> forwardGeocode(String query) =>
+    searchAddress(query, (uri) async {
+      try {
+        final resp = await web.window
+            .fetch(uri.toString().toJS, web.RequestInit(method: 'GET'))
+            .toDart;
+        if (!resp.ok) return null;
+        return (await resp.text().toDart).toDart;
+      } catch (_) {
+        return null;
+      }
+    });
