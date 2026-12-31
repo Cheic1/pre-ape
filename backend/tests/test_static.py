@@ -194,6 +194,26 @@ def test_search_console_tag(tmp_path, monkeypatch):
     assert '<meta name="google-site-verification" content="abc&quot;&gt;&lt;script&gt;">' in body
 
 
+@pytest.mark.parametrize("page", ["index", "demo", "chi-sono"])
+def test_shared_link_preview(page):
+    """WhatsApp & co. need title, description and an absolute image URL."""
+    import re
+
+    raw = (REPO_SITE / f"{page}.html").read_text(encoding="utf-8")
+    og = dict(re.findall(r'<meta property="og:([a-z:_]+)" content="([^"]+)">', raw))
+    assert og["title"] and og["description"]
+    canonical = re.search(r'<link rel="canonical" href="([^"]+)">', raw).group(1)
+    assert og["url"] == canonical
+    site = "https://preape.cheic2.it/"
+    assert og["image"].startswith(site)
+    image = REPO_SITE / og["image"].removeprefix(site)
+    assert image.stat().st_size < 300_000  # WhatsApp drops heavier previews
+    from PIL import Image
+
+    with Image.open(image) as im:
+        assert im.size == (int(og["image:width"]), int(og["image:height"]))
+
+
 def test_sitemap_lists_existing_pages():
     import re
 
