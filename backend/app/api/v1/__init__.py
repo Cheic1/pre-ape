@@ -61,6 +61,7 @@ as freellmapi; env LLM_BASE_URL / LLM_MODEL / LLM_API_KEY, empty = disabled)
 Endpoints (path ids are UUIDs -> 422 when malformed, per-field validation)
   GET    /api/v1/surveys                     -> 200 [SurveySummary] (caller's, newest first)
   POST   /api/v1/surveys                     -> 201 Survey (stored with user_id = caller)
+         | 409 (optional client-chosen `id` already used)
   GET    /api/v1/surveys/{id}                -> 200 Survey | 404
   PUT    /api/v1/surveys/{id}                -> 200 Survey | 404 | 409 (optional
          base_updated_at = updated_at the client started from; the stored survey
@@ -405,7 +406,10 @@ class _SurveyInput(SurveyBase):
 
 
 class SurveyCreate(_SurveyInput):
-    pass
+    # Chosen by the client so that a create whose answer got lost (page closed,
+    # network down) can be recognised instead of being repeated: a second POST
+    # with the same id -> 409.
+    id: Optional[UUID] = None
 
 
 class SurveyUpdate(_SurveyInput):
@@ -642,14 +646,23 @@ async def create_survey(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    now = datetime.utcnow()  # created_at == updated_at: never changed since
     db_survey = Survey(
-        id=uuid.uuid4(),
+        id=survey.id or uuid.uuid4(),
         user_id=current_user.id,
-        **survey.model_dump(exclude_unset=True, exclude_none=True),
+        created_at=now,
+        updated_at=now,
+        **survey.model_dump(exclude_unset=True, exclude_none=True, exclude={"id"}),
     )
     _apply_score(db_survey)
     db.add(db_survey)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Survey id already used"
+        ) from exc
     db.refresh(db_survey)
 
     logger.info(f"Created survey with ID: {db_survey.id} for user {current_user.id}")

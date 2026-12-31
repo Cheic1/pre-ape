@@ -60,6 +60,7 @@ class SurveyCreate {
     this.additionalPhotos,
     this.cadastral,
     this.baseUpdatedAt,
+    this.id,
   });
 
   factory SurveyCreate.fromJson(Map<String, dynamic> json) => SurveyCreate(
@@ -128,6 +129,10 @@ class SurveyCreate {
   /// modifiche. Se sul server c'è una versione più nuova risponde 409.
   final String? baseUpdatedAt;
 
+  /// Solo per `POST`: UUID scelto dall'app. Se la risposta si perde, il
+  /// secondo tentativo riceve 409 invece di creare un doppione.
+  final String? id;
+
   /// Serializzazione a `snake_case`; omette i `null` (update parziale).
   Map<String, Object?> toJson() => <String, Object?>{
         if (title != null) 'title': title,
@@ -156,6 +161,7 @@ class SurveyCreate {
         if (additionalPhotos != null) 'additional_photos': additionalPhotos,
         if (cadastral != null)
           'cadastral': [for (final u in cadastral!) u.toJson()],
+        if (id != null) 'id': id,
         if (baseUpdatedAt != null) 'base_updated_at': baseUpdatedAt,
       };
 }

@@ -34,6 +34,7 @@ class _Server {
   final bodies = <Map<String, dynamic>>[];
   bool offline = false;
   bool expired = false;
+  bool loseAnswer = false;
   Completer<void>? gate;
   int _tick = 0;
 
@@ -72,7 +73,12 @@ class _Server {
     final body = jsonDecode(req.body) as Map<String, dynamic>;
     bodies.add(body);
     if (req.method == 'POST') {
-      return _json(put('s-${surveys.length + 1}', body), 201);
+      final newId = body.remove('id') as String;
+      if (surveys.containsKey(newId)) return _json({'detail': 'used'}, 409);
+      final created = put(newId, body);
+      created['created_at'] = created['updated_at'];
+      if (loseAnswer) throw http.ClientException('risposta persa');
+      return _json(created, 201);
     }
     final base = body.remove('base_updated_at');
     if (base != null && base != surveys[id]!['updated_at']) {
@@ -114,7 +120,7 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       await tester.pump();
       expect(server.surveys.values.single['title'], 'APE 1');
-      expect(survey.data.surveyId, 's-1');
+      expect(survey.data.surveyId, server.surveys.keys.single);
       expect(survey.dirty, isFalse);
       expect(auto.status, AutosaveStatus.saved);
       expect(await store.list('u-1'), isEmpty);
@@ -197,6 +203,39 @@ void main() {
       expect(survey.dirty, isTrue);
     });
 
+    testWidgets('risposta persa: il secondo tentativo non crea un doppione',
+        (tester) async {
+      server.loseAnswer = true;
+      final auto = start();
+      survey.updateTitle('Una sola');
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump();
+      expect(auto.status, AutosaveStatus.offline);
+      server.loseAnswer = false;
+      survey.updateTitle('Una sola, corretta');
+      await tester.pump(const Duration(seconds: 25));
+      await tester.pump();
+      expect(server.surveys.values.single['title'], 'Una sola, corretta');
+      expect(survey.dirty, isFalse);
+      auto.dispose();
+    });
+
+    testWidgets('risposta persa e poi modificata altrove: conflitto',
+        (tester) async {
+      server.loseAnswer = true;
+      survey.updateTitle('Qui');
+      await expectLater(survey.save(server.api), throwsA(isA<ApiException>()));
+      server.loseAnswer = false;
+      final id = server.surveys.keys.single;
+      server.put(id, {'title': 'Altrove'});
+      await expectLater(
+          survey.save(server.api),
+          throwsA(isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 409)));
+      expect(server.surveys[id]!['title'], 'Altrove');
+      expect(survey.data.surveyId, id);
+    });
+
     testWidgets('le foto partono solo quando cambiano', (tester) async {
       survey.updatePhoto('Facciata', _photo);
       await survey.save(server.api);
@@ -204,7 +243,7 @@ void main() {
       await survey.save(server.api);
       expect(server.bodies.first['photos'], {'Facciata': _photo});
       expect(server.bodies.last.containsKey('photos'), isFalse);
-      expect(server.surveys['s-1']!['photos'], {'Facciata': _photo});
+      expect(server.surveys.values.single['photos'], {'Facciata': _photo});
       survey.removePhoto('Facciata');
       await survey.save(server.api);
       expect(server.bodies.last['photos'], isEmpty);
@@ -232,7 +271,7 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
       await tester.pump();
       expect(server.surveys['s-1']!['title'], 'Dal computer');
-      expect(server.surveys['s-2']!['title'], 'Dal telefono (copia)');
+      expect(server.surveys.values.last['title'], 'Dal telefono (copia)');
       expect(await store.list('u-1'), isEmpty);
       auto.dispose();
     });
@@ -351,7 +390,28 @@ void main() {
       expect(s.building('anno_costruzione'), 1980);
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
-      expect(server.surveys['s-1']!['title'], 'Mai salvata');
+      expect(server.surveys.values.single['title'], 'Mai salvata');
+      expect(await store.list('u-1'), isEmpty);
+    });
+
+    testWidgets('creazione riuscita ma pagina chiusa prima di saperlo: '
+        'si riprende quella', (tester) async {
+      final row = server.put('d1', {'title': 'Appena creata'});
+      row['created_at'] = row['updated_at'];
+      _seed.add((
+        'u-1',
+        SurveyDraft(
+            id: 'd1', savedAt: DateTime(2026, 12, 31),
+            wire: {'title': 'Appena creata, con una nota', 'notes': 'x'}),
+      ));
+      await pumpList(tester);
+      await tester.tap(find.byKey(const ValueKey('draft_resume_d1')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(server.surveys.keys, ['d1']);
+      expect(server.surveys['d1']!['notes'], 'x');
       expect(await store.list('u-1'), isEmpty);
     });
 
@@ -380,8 +440,8 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
       expect(server.surveys['s-1']!['title'], 'Nuova dal computer');
-      expect(server.surveys['s-2']!['title'], 'Vecchia dal telefono (copia)');
-      expect(server.surveys['s-2']!['photos'], {'Facciata': _photo});
+      expect(server.surveys.values.last['title'], 'Vecchia dal telefono (copia)');
+      expect(server.surveys.values.last['photos'], {'Facciata': _photo});
     });
 
     testWidgets('salvataggio riuscito ma pagina chiusa prima di saperlo: '

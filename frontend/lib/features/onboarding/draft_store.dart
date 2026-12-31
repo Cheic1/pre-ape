@@ -25,7 +25,8 @@ class SurveyDraft {
     this.photosMissing = false,
   });
 
-  /// Chiave locale della bozza (≠ [surveyId], assente per le pratiche nuove).
+  /// Chiave locale della bozza. Per una pratica nuova è anche l'id con cui
+  /// verrà creata sul server: se la creazione era riuscita la si ritrova.
   final String id;
   final DateTime savedAt;
 

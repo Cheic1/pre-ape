@@ -94,7 +94,12 @@ class SurveyAutosave extends ChangeNotifier {
 
   void _edited() {
     _revision = survey.revision;
-    _draftId = survey.draftId;
+    if (_draftId != survey.draftId) {
+      // Diventata una copia: prima la bozza nuova, poi via la vecchia.
+      final old = _draftId;
+      _draftId = survey.draftId;
+      unawaited(writeDraft().then((_) => store.remove(userId, old)));
+    }
     _unsaved = true;
     _draftTimer?.cancel();
     _draftTimer = Timer(draftDelay, writeDraft);

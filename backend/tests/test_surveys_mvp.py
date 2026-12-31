@@ -1,5 +1,6 @@
 """SaaS MVP: survey list, inline photos, server-side scoring, status, delete."""
 import base64
+import uuid
 
 import pytest
 from sqlalchemy import text
@@ -278,4 +279,21 @@ class TestVersionCheck:
     def test_base_is_not_accepted_on_create(self, client, auth_a):
         headers, _ = auth_a
         r = client.post(API, json={"base_updated_at": "2026-01-01T00:00:00"}, headers=headers)
+        assert r.status_code == 422
+
+    def test_repeated_create_with_the_same_id_is_recognised(self, client, auth_a, auth_b):
+        """The client chose the id: a lost answer never becomes a duplicate."""
+        headers, _ = auth_a
+        body = {"id": str(uuid.uuid4()), "title": "Una sola"}
+        first = client.post(API, json=body, headers=headers)
+        assert first.status_code == 201 and first.json()["id"] == body["id"]
+        assert first.json()["created_at"] == first.json()["updated_at"]
+        assert client.post(API, json=body, headers=headers).status_code == 409
+        assert len(client.get(API, headers=headers).json()) == 1
+        # another user cannot take over or read it by reusing the id
+        other, _ = auth_b
+        assert client.post(API, json=body, headers=other).status_code == 409
+        assert client.get(f"{API}/{body['id']}", headers=other).status_code == 404
+        # the id cannot be changed afterwards
+        r = client.put(f"{API}/{body['id']}", json={"id": str(uuid.uuid4())}, headers=headers)
         assert r.status_code == 422

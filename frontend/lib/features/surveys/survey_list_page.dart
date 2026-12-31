@@ -96,33 +96,41 @@ class _SurveyListPageState extends ConsumerState<SurveyListPage> {
     setState(() => _opening = true);
     final survey = ref.read(surveyProvider);
     try {
-      final id = draft.surveyId;
-      if (id == null) {
-        survey.loadDraft(draft);
+      // Per una pratica nuova: magari la creazione era riuscita e la pagina
+      // si è chiusa prima di saperlo.
+      final isNew = draft.surveyId == null;
+      SurveyRead? server;
+      try {
+        server = await ref
+            .read(apiClientProvider)
+            .getSurvey(draft.surveyId ?? draft.id);
+      } on NotFoundException {
+        server = null; // mai creata, oppure eliminata altrove
+      } on ApiException catch (e) {
+        // Senza rete una pratica nuova si riprende lo stesso: se era già sul
+        // server lo si scopre al salvataggio.
+        if (!isNew || e.statusCode != 0) rethrow;
+      }
+      if (!mounted) return;
+      final untouched = server != null &&
+          (isNew
+              ? server.updatedAt == server.createdAt
+              : server.version == draft.baseVersion);
+      if (server == null) {
+        isNew ? survey.loadDraft(draft) : await _resumeAsCopy(draft, null);
+      } else if (SurveyNotifier.draftIsStored(draft, server)) {
+        await _removeDraft(draft);
+        survey.loadFrom(server);
+      } else if (untouched) {
+        survey.loadDraft(draft, server: server);
       } else {
-        SurveyRead? server;
-        try {
-          server = await ref.read(apiClientProvider).getSurvey(id);
-        } on NotFoundException {
-          server = null; // eliminata altrove: resta solo la bozza
-        }
-        if (!mounted) return;
-        if (server == null) {
-          survey.loadDraft(draft, asCopy: true);
-        } else if (SurveyNotifier.draftIsStored(draft, server)) {
+        final choice = await askConflictChoice(context);
+        if (choice == null) return;
+        if (choice == ConflictChoice.copy) {
+          await _resumeAsCopy(draft, server);
+        } else {
           await _removeDraft(draft);
           survey.loadFrom(server);
-        } else if (server.version == draft.baseVersion) {
-          survey.loadDraft(draft, server: server);
-        } else {
-          final choice = await askConflictChoice(context);
-          if (choice == null) return;
-          if (choice == ConflictChoice.copy) {
-            survey.loadDraft(draft, server: server, asCopy: true);
-          } else {
-            await _removeDraft(draft);
-            survey.loadFrom(server);
-          }
         }
       }
       if (!mounted) return;
@@ -142,6 +150,17 @@ class _SurveyListPageState extends ConsumerState<SurveyListPage> {
           error: true);
     } finally {
       if (mounted && _opening) setState(() => _opening = false);
+    }
+  }
+
+  /// La copia ha una sua bozza: la vecchia si toglie solo quando c'è la nuova.
+  Future<void> _resumeAsCopy(SurveyDraft draft, SurveyRead? server) async {
+    final survey = ref.read(surveyProvider)
+      ..loadDraft(draft, server: server, asCopy: true);
+    final user = ref.read(authProvider).user;
+    if (user == null) return;
+    if (await ref.read(draftStoreProvider).write(user.id, survey.toDraft())) {
+      await _removeDraft(draft);
     }
   }
 
@@ -210,7 +229,7 @@ class _SurveyListPageState extends ConsumerState<SurveyListPage> {
     if (_opening) return;
     // Una bozza di questa pratica ha modifiche che il server non ha.
     for (final draft in _drafts) {
-      if (draft.surveyId == row.id) return _resumeDraft(draft);
+      if ((draft.surveyId ?? draft.id) == row.id) return _resumeDraft(draft);
     }
     setState(() => _opening = true);
     try {
@@ -255,7 +274,7 @@ class _SurveyListPageState extends ConsumerState<SurveyListPage> {
     try {
       await ref.read(apiClientProvider).deleteSurvey(row.id);
       for (final draft in _drafts) {
-        if (draft.surveyId == row.id) await _removeDraft(draft);
+        if ((draft.surveyId ?? draft.id) == row.id) await _removeDraft(draft);
       }
       _snack('Sopralluogo eliminato');
       _refresh();

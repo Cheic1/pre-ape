@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -204,11 +205,20 @@ class SurveyNotifier extends ChangeNotifier {
   /// Changes when another survey (or version) is loaded in the wizard.
   int get session => _session;
 
-  /// Key of this survey's local draft.
+  /// Key of this survey's local draft, and the id a new survey is created with.
   String get draftId => _draftId;
 
-  static String _newDraftId() =>
-      DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+  /// Random UUID (v4).
+  static String _newDraftId() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex =
+        bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+        '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
 
   void _touch({bool photos = false}) {
     _dirty = true;
@@ -358,6 +368,7 @@ class SurveyNotifier extends ChangeNotifier {
         : 'Sopralluogo';
     _data = _data.copyWith(title: '$title (copia)')..surveyId = null;
     _version = null;
+    _draftId = _newDraftId();
     _touch(photos: true);
   }
 
@@ -380,8 +391,12 @@ class SurveyNotifier extends ChangeNotifier {
 
   /// Wire DTO for POST/PUT. Without [photos] the server keeps the stored ones.
   SurveyCreate toWire(
-      {String? status, bool photos = true, String? baseUpdatedAt}) {
+      {String? id,
+      String? status,
+      bool photos = true,
+      String? baseUpdatedAt}) {
     return SurveyCreate(
+      id: id,
       title: _data.title,
       clientName: _data.clientName,
       notes: _data.notes,
@@ -441,17 +456,31 @@ class SurveyNotifier extends ChangeNotifier {
   }
 
   Future<void> _send(ApiClient api, int session, bool complete) async {
-    final id = _data.surveyId;
     final revision = _revision;
     final photosRevision = _photosRevision;
-    final body = toWire(
-      status: complete ? 'completed' : null,
-      photos: _sendPhotos,
-      baseUpdatedAt: id == null ? null : _version,
-    );
-    final saved = id == null
-        ? await api.createSurvey(body)
-        : await api.updateSurvey(id, body);
+    final status = complete ? 'completed' : null;
+    final SurveyRead saved;
+    if (_data.surveyId == null) {
+      final id = _draftId;
+      try {
+        saved = await api.createSurvey(toWire(id: id, status: status));
+      } on ApiException catch (e) {
+        if (e.statusCode != 409 || session != _session) rethrow;
+        // An earlier create got through but its answer was lost.
+        final stored = await api.getSurvey(id);
+        if (session != _session) return;
+        _data = _data.copyWith(surveyId: id);
+        if (stored.updatedAt != stored.createdAt) rethrow; // changed elsewhere
+        _version = stored.version;
+        return _send(api, session, complete);
+      }
+    } else {
+      saved = await api.updateSurvey(
+        _data.surveyId!,
+        toWire(
+            status: status, photos: _sendPhotos, baseUpdatedAt: _version),
+      );
+    }
     if (session != _session) return; // another survey is open now
     // Edits made during the request are not on the server yet: keep them
     // dirty (and keep the live estimate, which already reflects them).
