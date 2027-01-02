@@ -149,6 +149,110 @@ def test_site_pages_have_clean_urls(tmp_path, monkeypatch):
     assert client.get("/chi-sono-no").status_code == 404
 
 
+def _stats_client(tmp_path, monkeypatch, contact):
+    from app.core.config import settings
+
+    static = tmp_path / "static"
+    static.mkdir()
+    _build_static(static)
+    for page in ("index", "chi-sono", "demo", "privacy"):
+        (static / f"{page}.html").write_text((REPO_SITE / f"{page}.html").read_text(encoding="utf-8"))
+    monkeypatch.setattr(settings, "UMAMI_SCRIPT_URL", "https://visite.example.test/script.js")
+    monkeypatch.setattr(settings, "UMAMI_WEBSITE_ID", "id-di-prova")
+    return _load_main(monkeypatch, static, contact=contact)
+
+
+def test_statistics_on_site_pages_but_never_in_the_app(tmp_path, monkeypatch):
+    client = _stats_client(tmp_path, monkeypatch, "info@example.test")
+    for path in ("/", "/chi-sono", "/demo", "/demo.html", "/privacy"):
+        body = client.get(path).text
+        assert body.count('data-website-id="id-di-prova"') == 1, path
+        assert 'href="/privacy"' in body
+        assert 'data-umami-event="Accedi"' in body
+        assert "{{" not in body
+    assert "umami" not in client.get("/app/").text
+    assert "info@example.test" in client.get("/privacy").text
+
+
+def test_no_statistics_without_a_contact_for_the_privacy_notice(tmp_path, monkeypatch):
+    client = _stats_client(tmp_path, monkeypatch, "")
+    for path in ("/", "/chi-sono", "/demo"):
+        body = client.get(path).text
+        assert "data-website-id" not in body
+        assert "/privacy" not in body
+    assert client.get("/privacy").status_code == 404
+    assert client.get("/privacy.html").status_code == 404
+
+
+# "AI" in capitals only: "ai" is an Italian preposition.
+_AI_WORDS = r"\bAI\b|\bLLM\b|(?i:intelligenza artificiale|consulente sugli interventi)"
+
+
+@pytest.mark.parametrize("base_url, model, shown", [
+    ("", "modello", False),  # how the AI is switched off in production
+    ("http://ai.example.test/v1", "", False),
+    ("http://ai.example.test/v1", "modello", True),
+])
+def test_site_mentions_ai_only_when_it_is_on(tmp_path, monkeypatch, base_url, model, shown):
+    import re
+
+    from app.core import advisor
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "LLM_BASE_URL", base_url)
+    monkeypatch.setattr(settings, "LLM_MODEL", model)
+    assert advisor.is_enabled() is shown
+    client = _stats_client(tmp_path, monkeypatch, "info@example.test")
+    for path in ("/", "/demo", "/chi-sono", "/privacy"):
+        body = client.get(path).text
+        found = re.findall(_AI_WORDS, body)
+        assert bool(found) is (shown and path == "/"), (path, found)
+    home = client.get("/").text
+    assert home.count('<article class="card">') == home.count("</article>") == (8 if shown else 7)
+    assert "Visure e planimetrie caricate sono cifrate." in home
+    for script in ("demo.js", "demo-data.js"):
+        text = (REPO_SITE / script).read_text(encoding="utf-8")
+        assert not re.search(_AI_WORDS, text)
+
+
+def test_search_console_tag(tmp_path, monkeypatch):
+    from app.core.config import settings
+
+    _build_static(tmp_path)
+    (tmp_path / "index.html").write_text("<html><head></head>sito</html>")
+    monkeypatch.setattr(settings, "GOOGLE_SITE_VERIFICATION", 'abc"><script>')
+    body = _load_main(monkeypatch, tmp_path).get("/").text
+    assert '<meta name="google-site-verification" content="abc&quot;&gt;&lt;script&gt;">' in body
+
+
+@pytest.mark.parametrize("page", ["index", "demo", "chi-sono"])
+def test_shared_link_preview(page):
+    """WhatsApp & co. need title, description and an absolute image URL."""
+    import re
+
+    raw = (REPO_SITE / f"{page}.html").read_text(encoding="utf-8")
+    og = dict(re.findall(r'<meta property="og:([a-z:_]+)" content="([^"]+)">', raw))
+    assert og["title"] and og["description"]
+    canonical = re.search(r'<link rel="canonical" href="([^"]+)">', raw).group(1)
+    assert og["url"] == canonical
+    site = "https://preape.cheic2.it/"
+    assert og["image"].startswith(site)
+    image = REPO_SITE / og["image"].removeprefix(site)
+    assert image.stat().st_size < 300_000  # WhatsApp drops heavier previews
+    from PIL import Image
+
+    with Image.open(image) as im:
+        assert im.size == (int(og["image:width"]), int(og["image:height"]))
+
+
+def test_sitemap_lists_existing_pages():
+    import re
+
+    urls = re.findall(r"<loc>https://preape\.cheic2\.it/([^<]*)</loc>", (REPO_SITE / "sitemap.xml").read_text())
+    assert urls and all((REPO_SITE / f"{u or 'index'}.html").is_file() for u in urls)
+    assert "sitemap.xml" in (REPO_SITE / "robots.txt").read_text()
+
+
 def test_demo_page_numbers_come_from_the_engine():
     """site/demo-data.js must match what the engine computes today.
     When it fails: cd backend && python -m app.esempi.demo_sito"""

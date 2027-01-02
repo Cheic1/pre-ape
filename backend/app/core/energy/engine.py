@@ -929,6 +929,21 @@ def _class_gain(before: str, after: str) -> int:
     return ENERGY_CLASS_LETTERS.index(before) - ENERGY_CLASS_LETTERS.index(after)
 
 
+# Senza questi dati la classe sarebbe quella di un edificio inventato: il
+# calcolo si fa lo stesso (anteprima di clima e geometria), ma la classe non va
+# mostrata. "comune" = né comune, né zona climatica, né gradi giorno.
+MINIMUM_FIELDS = ("comune", "tipologia", "anno_costruzione", "generatore")
+
+
+def missing_minimum(result: Optional[dict]) -> List[dict]:
+    """Minimum data not surveyed yet, from ``result["assunzioni"]``.
+
+    Works on results stored before this rule existed too."""
+    items = (result or {}).get("assunzioni") or []
+    return [{"campo": a["campo"], "descrizione": a["descrizione"]}
+            for a in items if a.get("campo") in MINIMUM_FIELDS]
+
+
 def compute(
     building: Optional[BuildingInputs] = None,
     *,
@@ -976,6 +991,7 @@ def compute(
         "assunzioni": r.assunzioni,
         "note": base["notes"],
     }
+    result["dati_mancanti"] = missing_minimum(result)
     principale = building.abitazione_principale if building else None
     result["interventi"] = (
         _improvements(r, base, abitazione_principale=principale is not False)

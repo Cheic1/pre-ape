@@ -64,6 +64,8 @@ class Step6Results extends ConsumerWidget {
             padding: EdgeInsets.all(AppSpacing.xl),
             child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
           )
+        else if (!result.hasClass)
+          _MissingDataCard(missing: result.datiMancanti)
         else ...[
           _ClassCard(result: result, estimating: notifier.data.estimating),
           _KpiRow(result: result),
@@ -82,7 +84,7 @@ class Step6Results extends ConsumerWidget {
         const SizedBox(height: AppSpacing.md),
         OutlinedButton.icon(
           key: const ValueKey('export_report'),
-          onPressed: result == null ? null : () => _exportReport(context, ref),
+          onPressed: !(result?.hasClass ?? false) ? null : () => _exportReport(context, ref),
           icon: const Icon(Icons.description_outlined),
           label: const Text('Scarica report (HTML / PDF)'),
           style: OutlinedButton.styleFrom(
@@ -358,6 +360,60 @@ class _Kpi extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           Text(value, style: AppTextStyles.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
           Text(label, style: AppTextStyles.bodySmall),
+        ],
+      ),
+    );
+  }
+}
+
+/// Al posto della classe finché mancano i dati minimi.
+class _MissingDataCard extends ConsumerWidget {
+  const _MissingDataCard({required this.missing});
+
+  final List<Assumption> missing;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return _Card(
+      title: 'Classe non ancora disponibile',
+      icon: Icons.pending_actions,
+      child: Column(
+        key: const ValueKey('missing_data'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Per stimare la classe servono ancora questi dati. Tocca una riga '
+            'per completarla. Il report si può scaricare quando ci sono tutti.',
+            style: AppTextStyles.bodyMedium,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          for (final m in missing)
+            InkWell(
+              key: ValueKey('missing_${m.campo}'),
+              onTap: () => ref
+                  .read(surveyProvider.notifier)
+                  .goToStep(stepForField(m.campo)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.error_outline,
+                        size: 16, color: AppColors.warning),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        m.campo == 'comune'
+                            ? 'Comune (o zona climatica)'
+                            : m.descrizione,
+                        style: AppTextStyles.bodyLarge,
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right,
+                        size: 18, color: AppColors.textMuted),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );

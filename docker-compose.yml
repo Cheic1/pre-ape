@@ -29,6 +29,10 @@ services:
       LEGAL_DATA_EFFICACIA: ${LEGAL_DATA_EFFICACIA:-}
       # Sito di presentazione su "/": email del riquadro contatti (vuota = nascosto)
       SITE_CONTACT_EMAIL: ${SITE_CONTACT_EMAIL:-}
+      # Statistiche del sito (Umami) e verifica Google Search Console, opzionali
+      UMAMI_SCRIPT_URL: ${UMAMI_SCRIPT_URL:-}
+      UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
+      GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
       # Agente LLM opzionale (consulente interventi + planimetria, vedi .env.example)
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_MODEL: ${LLM_MODEL:-}

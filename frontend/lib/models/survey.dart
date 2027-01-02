@@ -59,6 +59,8 @@ class SurveyCreate {
     this.building,
     this.additionalPhotos,
     this.cadastral,
+    this.baseUpdatedAt,
+    this.id,
   });
 
   factory SurveyCreate.fromJson(Map<String, dynamic> json) => SurveyCreate(
@@ -123,6 +125,14 @@ class SurveyCreate {
   /// Dati catastali (max [kMaxCadastralUnits] unità).
   final List<CadastralUnit>? cadastral;
 
+  /// Solo per `PUT`: `updated_at` ([SurveyRead.version]) da cui sono partite le
+  /// modifiche. Se sul server c'è una versione più nuova risponde 409.
+  final String? baseUpdatedAt;
+
+  /// Solo per `POST`: UUID scelto dall'app. Se la risposta si perde, il
+  /// secondo tentativo riceve 409 invece di creare un doppione.
+  final String? id;
+
   /// Serializzazione a `snake_case`; omette i `null` (update parziale).
   Map<String, Object?> toJson() => <String, Object?>{
         if (title != null) 'title': title,
@@ -151,6 +161,8 @@ class SurveyCreate {
         if (additionalPhotos != null) 'additional_photos': additionalPhotos,
         if (cadastral != null)
           'cadastral': [for (final u in cadastral!) u.toJson()],
+        if (id != null) 'id': id,
+        if (baseUpdatedAt != null) 'base_updated_at': baseUpdatedAt,
       };
 }
 
@@ -186,6 +198,7 @@ class SurveyRead {
     this.energyResult,
     this.additionalPhotos,
     this.cadastral,
+    this.version,
   });
 
   factory SurveyRead.fromJson(Map<String, dynamic> json) => SurveyRead(
@@ -220,6 +233,7 @@ class SurveyRead {
         additionalPhotos:
             (json['additional_photos'] as List<dynamic>?)?.cast<String>(),
         cadastral: _cadastralFrom(json['cadastral']),
+        version: json['updated_at'] as String,
       );
 
   /// UUID del survey (richiesto dal contratto).
@@ -230,6 +244,10 @@ class SurveyRead {
 
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  /// `updated_at` così come arriva: sul web `DateTime` perde i microsecondi,
+  /// e il server confronta il valore esatto.
+  final String? version;
 
   /// Il contratto v1 **non** espone ancora `user_id` (la proprietà è risolta
   /// solo lato server nei filtri anti-IDOR): campo riservato, popolato solo se

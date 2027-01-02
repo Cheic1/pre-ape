@@ -1,8 +1,11 @@
 """SaaS MVP: survey list, inline photos, server-side scoring, status, delete."""
 import base64
+import uuid
 
 import pytest
+from sqlalchemy import text
 
+from app.models.database import engine
 from conftest import create_survey
 
 API = "/api/v1/surveys"
@@ -67,7 +70,10 @@ class TestSurveyFields:
 
     def test_score_computed_on_create_and_update(self, client, auth_a):
         headers, _ = auth_a
-        survey_id = create_survey(client, headers, square_meters=100.0)
+        survey_id = create_survey(client, headers, square_meters=100.0, building={
+            "tipologia": "appartamento", "anno_costruzione": 1970,
+            "generatore": "caldaia_tradizionale",
+        })
         created = client.get(f"{API}/{survey_id}", headers=headers).json()
         assert created["estimated_class"] == created["energy_result"]["classe"]
         assert created["energy_score"] == created["energy_result"]["punteggio"]
@@ -180,3 +186,114 @@ class TestDelete:
         assert analysis.status_code == 201
         assert client.delete(f"{API}/{survey_id}", headers=headers).status_code == 204
         assert client.get(f"{API}/{survey_id}", headers=headers).status_code == 404
+
+
+MINIMUM = {
+    "comune": "Milano",
+    "tipologia": "appartamento",
+    "anno_costruzione": 1970,
+    "generatore": "caldaia_tradizionale",
+}
+
+
+class TestMinimumData:
+    """No class or score until the minimum data have been surveyed."""
+
+    def test_empty_survey_has_no_class(self, client, auth_a):
+        headers, _ = auth_a
+        created = client.post(API, json={"title": "Vuota"}, headers=headers).json()
+        assert created["estimated_class"] is None
+        assert created["energy_score"] is None
+        missing = [m["campo"] for m in created["energy_result"]["dati_mancanti"]]
+        assert missing == ["comune", "tipologia", "anno_costruzione", "generatore"]
+        row = client.get(API, headers=headers).json()[0]
+        assert row["estimated_class"] is None and row["energy_score"] is None
+
+    @pytest.mark.parametrize("field", sorted(MINIMUM))
+    def test_each_field_is_needed(self, client, auth_a, field):
+        headers, _ = auth_a
+        building = {k: v for k, v in MINIMUM.items() if k != field}
+        created = client.post(API, json={"building": building}, headers=headers).json()
+        assert [m["campo"] for m in created["energy_result"]["dati_mancanti"]] == [field]
+        assert created["estimated_class"] is None
+        done = client.put(
+            f"{API}/{created['id']}", json={"building": MINIMUM}, headers=headers
+        ).json()
+        assert done["energy_result"]["dati_mancanti"] == []
+        assert done["estimated_class"] == done["energy_result"]["classe"]
+
+    def test_climate_zone_replaces_the_comune(self, client, auth_a):
+        headers, _ = auth_a
+        building = {**MINIMUM, "zona_climatica": "E"}
+        del building["comune"]
+        created = client.post(API, json={"building": building}, headers=headers).json()
+        assert created["estimated_class"] is not None
+
+    def test_rows_saved_before_the_rule_hide_the_class_in_the_list(self, client, auth_a):
+        headers, _ = auth_a
+        survey_id = client.post(API, json={"title": "Vecchia"}, headers=headers).json()["id"]
+        with engine.begin() as conn:  # as the previous version stored it
+            conn.execute(
+                text(
+                    "UPDATE surveys SET estimated_class = 'F', energy_score = 10, "
+                    "energy_result = (energy_result::jsonb - 'dati_mancanti')::json "
+                    "WHERE id = :id"
+                ),
+                {"id": survey_id},
+            )
+        row = client.get(API, headers=headers).json()[0]
+        assert row["estimated_class"] is None and row["energy_score"] is None
+
+
+class TestVersionCheck:
+    """PUT with base_updated_at never overwrites a newer version."""
+
+    def test_stale_base_is_refused_and_nothing_is_written(self, client, auth_a):
+        headers, _ = auth_a
+        first = client.post(API, json={"title": "A"}, headers=headers).json()
+        url = f"{API}/{first['id']}"
+        second = client.put(
+            url, json={"title": "B", "base_updated_at": first["updated_at"]}, headers=headers
+        )
+        assert second.status_code == 200
+        stale = client.put(
+            url, json={"title": "C", "base_updated_at": first["updated_at"]}, headers=headers
+        )
+        assert stale.status_code == 409
+        stored = client.get(url, headers=headers).json()
+        assert stored["title"] == "B"
+        assert stored["updated_at"] == second.json()["updated_at"]
+        again = client.put(
+            url, json={"title": "C", "base_updated_at": stored["updated_at"] + "Z"},
+            headers=headers,
+        )
+        assert again.status_code == 200 and again.json()["title"] == "C"
+
+    def test_without_base_there_is_no_check(self, client, auth_a):
+        headers, _ = auth_a
+        survey_id = create_survey(client, headers)
+        for title in ("A", "B"):
+            r = client.put(f"{API}/{survey_id}", json={"title": title}, headers=headers)
+            assert r.status_code == 200
+
+    def test_base_is_not_accepted_on_create(self, client, auth_a):
+        headers, _ = auth_a
+        r = client.post(API, json={"base_updated_at": "2026-01-01T00:00:00"}, headers=headers)
+        assert r.status_code == 422
+
+    def test_repeated_create_with_the_same_id_is_recognised(self, client, auth_a, auth_b):
+        """The client chose the id: a lost answer never becomes a duplicate."""
+        headers, _ = auth_a
+        body = {"id": str(uuid.uuid4()), "title": "Una sola"}
+        first = client.post(API, json=body, headers=headers)
+        assert first.status_code == 201 and first.json()["id"] == body["id"]
+        assert first.json()["created_at"] == first.json()["updated_at"]
+        assert client.post(API, json=body, headers=headers).status_code == 409
+        assert len(client.get(API, headers=headers).json()) == 1
+        # another user cannot take over or read it by reusing the id
+        other, _ = auth_b
+        assert client.post(API, json=body, headers=other).status_code == 409
+        assert client.get(f"{API}/{body['id']}", headers=other).status_code == 404
+        # the id cannot be changed afterwards
+        r = client.put(f"{API}/{body['id']}", json={"id": str(uuid.uuid4())}, headers=headers)
+        assert r.status_code == 422

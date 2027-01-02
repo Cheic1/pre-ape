@@ -197,6 +197,15 @@ class EnergyResult {
       _l(raw['interventi']).map(Improvement.fromJson).toList(growable: false);
   List<Assumption> get assunzioni =>
       _l(raw['assunzioni']).map(Assumption.fromJson).toList(growable: false);
+
+  /// Dati minimi non ancora rilevati: finché ce ne sono la classe non si
+  /// mostra (sarebbe quella di un edificio inventato).
+  List<Assumption> get datiMancanti =>
+      _l(raw['dati_mancanti']).map(Assumption.fromJson).toList(growable: false);
+  bool get hasClass => datiMancanti.isEmpty;
+
+  /// False per i risultati salvati prima che esistesse la regola.
+  bool get knowsMissing => raw.containsKey('dati_mancanti');
   List<String> get note => (raw['note'] as List?)?.cast<String>() ?? const [];
 }
 

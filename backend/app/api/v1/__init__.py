@@ -38,6 +38,9 @@ Resource: Survey (JSON)
   estimated_class / energy_score / energy_result / climate_zone are computed by
   the server on every create/update (app.core.energy): sending the first three
   to POST/PUT /surveys -> 422 (input models use extra="forbid").
+  estimated_class / energy_score stay null until the minimum data are there
+  (comune or climate zone, tipologia, anno_costruzione, generatore): the missing
+  ones are listed in energy_result.dati_mancanti [{campo, descrizione}].
   Photos are data:image/(jpeg|png|webp);base64 URLs, capped per photo and count.
 
 Energy estimate (DM 26/06/2015 classification, UNI/TS 11300 simplified)
@@ -58,8 +61,11 @@ as freellmapi; env LLM_BASE_URL / LLM_MODEL / LLM_API_KEY, empty = disabled)
 Endpoints (path ids are UUIDs -> 422 when malformed, per-field validation)
   GET    /api/v1/surveys                     -> 200 [SurveySummary] (caller's, newest first)
   POST   /api/v1/surveys                     -> 201 Survey (stored with user_id = caller)
+         | 409 (optional client-chosen `id` already used)
   GET    /api/v1/surveys/{id}                -> 200 Survey | 404
-  PUT    /api/v1/surveys/{id}                -> 200 Survey | 404
+  PUT    /api/v1/surveys/{id}                -> 200 Survey | 404 | 409 (optional
+         base_updated_at = updated_at the client started from; the stored survey
+         is newer -> nothing is written)
   DELETE /api/v1/surveys/{id}                -> 204 | 404
   GET    /api/v1/surveys/{id}/results        -> 200 results | 404
   GET    /api/v1/surveys/{id}/photo-analyses -> 200 [PhotoAnalysis] | 404
@@ -126,7 +132,7 @@ except GET /admin/audit writes an admin_audit_log row (same transaction).
   GET    /api/v1/admin/users/{id}/surveys       -> 200 [SurveySummary] | 404
   DELETE /api/v1/admin/users/{id}?confirm_email= -> 204 | 404 | 409 self | 422 mismatch
   GET    /api/v1/admin/surveys/{id}             -> 200 Survey | 404 (any owner)
-  PUT    /api/v1/admin/surveys/{id}             -> 200 Survey (SurveyUpdate, re-estimated)
+  PUT    /api/v1/admin/surveys/{id}             -> 200 Survey (SurveyUpdate, re-estimated) | 409
   DELETE /api/v1/admin/surveys/{id}             -> 204 | 404
   GET    /api/v1/admin/surveys/{id}/documents   -> 200 [DocumentMeta] | 404
   GET    /api/v1/admin/documents/{id}/content   -> 200 bytes | 404
@@ -147,7 +153,7 @@ from typing import List, Literal, Optional, Dict, Any
 from uuid import UUID
 import uuid
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core import advisor, energy
@@ -400,11 +406,17 @@ class _SurveyInput(SurveyBase):
 
 
 class SurveyCreate(_SurveyInput):
-    pass
+    # Chosen by the client so that a create whose answer got lost (page closed,
+    # network down) can be recognised instead of being repeated: a second POST
+    # with the same id -> 409.
+    id: Optional[UUID] = None
 
 
 class SurveyUpdate(_SurveyInput):
-    pass
+    # `updated_at` of the version the client started from: if the survey has
+    # been saved since then (another device, the admin) -> 409, nothing written.
+    # Omitted = no check.
+    base_updated_at: Optional[datetime] = None
 
 
 class SurveyResponse(SurveyBase):
@@ -482,10 +494,36 @@ def _apply_score(survey: Survey) -> None:
             "generator_year": survey.generator_year,
         },
     )
+    # No class or score until the minimum data are there (result["dati_mancanti"]).
+    ready = not result["dati_mancanti"]
     survey.energy_result = result
-    survey.energy_score = result["punteggio"]
-    survey.estimated_class = result["classe"]
+    survey.energy_score = result["punteggio"] if ready else None
+    survey.estimated_class = result["classe"] if ready else None
     survey.climate_zone = result["clima"]["zona"]
+
+def _apply_update(survey: Survey, survey_update: SurveyUpdate) -> List[str]:
+    """Copy a PUT body on ``survey`` (already locked) and re-estimate it.
+
+    Returns the updated field names. 409 when ``base_updated_at`` is not the
+    stored version."""
+    data = survey_update.model_dump(exclude_unset=True)
+    base = data.pop("base_updated_at", None)
+    if base is not None:
+        if base.tzinfo is not None:  # the column is naive UTC
+            base = base.astimezone(timezone.utc).replace(tzinfo=None)
+        if survey.updated_at != base:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Survey changed since it was loaded",
+            )
+    for key, value in data.items():
+        if key == "status" and value is None:
+            continue  # status is NOT NULL in practice: null means "unchanged"
+        setattr(survey, key, value)
+    _apply_score(survey)
+    survey.updated_at = datetime.utcnow()
+    return sorted(data)
+
 
 class PhotoAnalysisBase(BaseModel):
     survey_id: UUID
@@ -608,14 +646,23 @@ async def create_survey(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    now = datetime.utcnow()  # created_at == updated_at: never changed since
     db_survey = Survey(
-        id=uuid.uuid4(),
+        id=survey.id or uuid.uuid4(),
         user_id=current_user.id,
-        **survey.model_dump(exclude_unset=True, exclude_none=True),
+        created_at=now,
+        updated_at=now,
+        **survey.model_dump(exclude_unset=True, exclude_none=True, exclude={"id"}),
     )
     _apply_score(db_survey)
     db.add(db_survey)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Survey id already used"
+        ) from exc
     db.refresh(db_survey)
 
     logger.info(f"Created survey with ID: {db_survey.id} for user {current_user.id}")
@@ -640,8 +687,8 @@ async def list_surveys(
             client_name=s.client_name,
             address=s.address,
             square_meters=s.square_meters,
-            estimated_class=s.estimated_class,
-            energy_score=s.energy_score,
+            estimated_class=None if energy.missing_minimum(s.energy_result) else s.estimated_class,
+            energy_score=None if energy.missing_minimum(s.energy_result) else s.energy_score,
             status=s.status or "draft",
             photo_count=_photo_count(s),
             comune=_comune_name(s),
@@ -675,18 +722,11 @@ async def update_survey(
     survey = db.query(Survey).filter(
         Survey.id == survey_id,
         Survey.user_id == current_user.id,
-    ).first()
+    ).with_for_update().first()
     if not survey:
         raise HTTPException(status_code=404, detail="Survey not found")
 
-    update_data = survey_update.model_dump(exclude_unset=True)
-    for key, value in update_data.items():
-        if key == "status" and value is None:
-            continue  # status is NOT NULL in practice: null means "unchanged"
-        setattr(survey, key, value)
-
-    _apply_score(survey)
-    survey.updated_at = datetime.utcnow()
+    _apply_update(survey, survey_update)
     db.commit()
     db.refresh(survey)
     return survey
@@ -770,7 +810,7 @@ async def get_survey_results(
         "survey_id": str(survey.id),
         "estimated_class": survey.estimated_class,
         "energy_score": survey.energy_score,
-        "final_score": survey.energy_score or 0.0,
+        "final_score": survey.energy_score,
         "geo_location": {
             "address": survey.address,
             "latitude": survey.latitude,

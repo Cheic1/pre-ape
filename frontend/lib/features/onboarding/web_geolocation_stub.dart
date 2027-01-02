@@ -3,6 +3,8 @@
 
 import 'dart:async';
 
+import 'address_search.dart';
+
 Future<({double lat, double lng})> fetchBrowserGeolocation({
   Duration timeout = const Duration(seconds: 10),
 }) {
@@ -13,6 +15,4 @@ Future<({double lat, double lng})> fetchBrowserGeolocation({
 
 Future<String?> reverseGeocode(double lat, double lng) async => null;
 
-Future<({double lat, double lng, String name})?> forwardGeocode(
-    String query) async =>
-    null;
+Future<List<AddressResult>?> forwardGeocode(String query) async => null;

@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/survey.dart' show AuthToken;
 import '../../services/api_client.dart';
+import '../onboarding/draft_store.dart';
 
 /// Client API condiviso dall'intera app.
 final apiClientProvider = Provider<ApiClient>((ref) {
@@ -46,7 +47,8 @@ enum AuthStatus { restoring, signedOut, signedIn }
 
 class AuthNotifier extends ChangeNotifier {
   AuthNotifier(this._api, {Future<SharedPreferences> Function()? prefs})
-      : _prefs = prefs ?? SharedPreferences.getInstance;
+      : _prefs = prefs ?? SharedPreferences.getInstance,
+        _drafts = DraftStore(prefs: prefs);
 
   static const _kToken = 'preape.token';
   static const _kUserId = 'preape.user_id';
@@ -57,6 +59,7 @@ class AuthNotifier extends ChangeNotifier {
 
   final ApiClient _api;
   final Future<SharedPreferences> Function() _prefs;
+  final DraftStore _drafts;
 
   AuthStatus _status = AuthStatus.restoring;
   AuthUser? _user;
@@ -154,6 +157,8 @@ class AuthNotifier extends ChangeNotifier {
       _termsAccepted = auth.termsAccepted;
       _status = AuthStatus.signedIn;
       await _persist(auth.accessToken);
+      // Dispositivo condiviso: le bozze di chi c'era prima spariscono.
+      await _drafts.clearOthers(auth.userId);
       return true;
     } on ApiException catch (e) {
       _error = describeAuthError(e);
@@ -167,7 +172,13 @@ class AuthNotifier extends ChangeNotifier {
     }
   }
 
+  /// Esce e cancella da questo dispositivo sessione e bozze non salvate.
   Future<void> logout() async {
+    await _endSession();
+    await _drafts.clearAll();
+  }
+
+  Future<void> _endSession() async {
     _api.logout();
     _user = null;
     _status = AuthStatus.signedOut;
@@ -188,9 +199,10 @@ class AuthNotifier extends ChangeNotifier {
     }
   }
 
-  /// Token scaduto o revocato: torna al login con un messaggio chiaro.
+  /// Token scaduto o revocato: torna al login con un messaggio chiaro. Le
+  /// bozze non salvate restano, per ritrovarle rientrando con lo stesso utente.
   Future<void> handleUnauthorized() async {
-    await logout();
+    await _endSession();
     _error = 'Sessione scaduta, accedi di nuovo.';
     notifyListeners();
   }

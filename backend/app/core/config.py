@@ -127,6 +127,13 @@ class Settings(BaseSettings):
     # Sito di presentazione su "/": email mostrata nel riquadro "Vuoi provarlo?".
     # Vuota = il riquadro non compare.
     SITE_CONTACT_EMAIL: str = Field(default="", description="email di contatto del sito")
+    # Statistiche di visita del sito (Umami, senza cookie; l'app resta esclusa).
+    # Attive solo con script, id e SITE_CONTACT_EMAIL: l'avviso /privacy deve
+    # indicare a chi scrivere.
+    UMAMI_SCRIPT_URL: str = Field(default="", description="es. https://visite.example.com/script.js")
+    UMAMI_WEBSITE_ID: str = Field(default="", description="id del sito in Umami")
+    # Codice del meta tag di verifica di Google Search Console (solo il valore di content)
+    GOOGLE_SITE_VERIFICATION: str = Field(default="", description="verifica Search Console")
 
     # Rate limiting (auth endpoints, per client IP)
     AUTH_RATE_LIMIT_PER_MINUTE: int = 10

@@ -8,8 +8,15 @@
   <meta property="og:title" content="PreApe · La classe energetica stimata già in sopralluogo">
   <meta property="og:description" content="Stima preliminare della classe energetica, interventi con incentivi e tempo di rientro, report per il cliente e file per CENED.">
   <meta property="og:type" content="website">
+  <meta property="og:site_name" content="PreApe">
   <meta property="og:locale" content="it_IT">
-  <meta property="og:image" content="/img/passo3_classe.jpg">
+  <meta property="og:url" content="https://preape.cheic2.it/">
+  <meta property="og:image" content="https://preape.cheic2.it/img/condivisione.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="PreApe sul telefono: classe energetica stimata F di un appartamento di esempio">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://preape.cheic2.it/">
   <meta name="theme-color" content="#0D1117">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/site.css">
@@ -28,7 +35,7 @@
         <a href="/demo">Demo</a>
         <a href="/chi-sono">Chi sono</a>
       </nav>
-      <a class="btn btn--primary btn--sm" href="/app/">Accedi</a>
+      <a class="btn btn--primary btn--sm" href="/app/" data-umami-event="Accedi" data-umami-event-posizione="testata">Accedi</a>
     </div>
   </header>
 
@@ -40,7 +47,7 @@
           <h1>La classe energetica stimata già durante il sopralluogo.</h1>
           <p class="lead">Inserisci i dati dell'edificio dal telefono e PreApe calcola subito una stima preliminare della classe, da A4 a G. Poi propone gli interventi con costi, incentivi e tempo di rientro, prepara il report per il cliente e il file da importare in CENED.</p>
           <div class="cta">
-            <a class="btn btn--primary" href="/app/">Accedi a PreApe</a>
+            <a class="btn btn--primary" href="/app/" data-umami-event="Accedi" data-umami-event-posizione="apertura">Accedi a PreApe</a>
             <a class="btn btn--ghost" href="/demo">Guarda la demo</a>
           </div>
           <p class="note"><strong>Stima preliminare:</strong> non sostituisce l'Attestato di Prestazione Energetica, che resta firmato da un certificatore.</p>
@@ -121,10 +128,10 @@
             <h3>Planimetria in CAD</h3>
             <p>Dalla planimetria catastale ricava muri, aperture e stanze e li esporta in DXF (2D e 3D) e OBJ, da aprire nel tuo programma CAD.</p>
           </article>
-          <article class="card">
+<!--ai-->          <article class="card">
             <h3>Consulente sugli interventi</h3>
             <p>Un assistente basato su intelligenza artificiale aiuta a scegliere e spiegare gli interventi. I numeri vengono sempre dal motore di calcolo, non dall'AI.</p>
-          </article>
+          </article><!--/ai-->
           <article class="card">
             <h3>Foto ordinate per pratica</h3>
             <p>Scatti le foto della caldaia, dei serramenti e delle facciate dal telefono e restano allegate alla pratica giusta.</p>
@@ -153,8 +160,8 @@
         <h2>Vuoi provarlo nel tuo studio?</h2>
         <p class="section__lead">Scrivici e ti attiviamo un account. Se ce l'hai già, entra con il pulsante Accedi.</p>
         <div class="cta cta--center">
-          <a class="btn btn--primary" href="mailto:{{SITE_CONTACT_EMAIL}}?subject=Prova%20PreApe">Scrivi a {{SITE_CONTACT_EMAIL}}</a>
-          <a class="btn btn--ghost" href="/app/">Accedi</a>
+          <a data-umami-event="Scrivi email" class="btn btn--primary" href="mailto:{{SITE_CONTACT_EMAIL}}?subject=Prova%20PreApe">Scrivi a {{SITE_CONTACT_EMAIL}}</a>
+          <a class="btn btn--ghost" href="/app/" data-umami-event="Accedi" data-umami-event-posizione="contatti">Accedi</a>
         </div>
       </div>
     </section>
@@ -177,7 +184,7 @@
         </details>
         <details>
           <summary>Dove finiscono i dati delle pratiche?</summary>
-          <p>Sul server di PreApe. Le vedi tu dal tuo account; l'amministratore può accedervi per l'assistenza e ogni suo accesso viene registrato. Visure e planimetrie caricate sono cifrate. Il consulente AI riceve solo i dati tecnici dell'edificio e il comune. Se usi la lettura AI della planimetria, l'immagine del disegno viene inviata al servizio AI esterno configurato.</p>
+          <p>Sul server di PreApe. Le vedi tu dal tuo account; l'amministratore può accedervi per l'assistenza e ogni suo accesso viene registrato. Visure e planimetrie caricate sono cifrate.<!--ai--> Il consulente AI riceve solo i dati tecnici dell'edificio e il comune. Se usi la lettura AI della planimetria, l'immagine del disegno viene inviata al servizio AI esterno configurato.<!--/ai--></p>
         </details>
         <details>
           <summary>Funziona fuori dalla Lombardia?</summary>
@@ -189,16 +196,16 @@
     <section class="final">
       <div class="wrap final__inner">
         <h2>Hai già un account?</h2>
-        <a class="btn btn--primary" href="/app/">Accedi a PreApe</a>
+        <a class="btn btn--primary" href="/app/" data-umami-event="Accedi" data-umami-event-posizione="fondo pagina">Accedi a PreApe</a>
       </div>
     </section>
   </main>
 
   <footer class="footer">
     <div class="wrap footer__inner">
-      <span>© PreApe · <a href="/demo">Demo</a> · <a href="/chi-sono">Chi sono</a></span>
+      <span>© PreApe · <a href="/demo">Demo</a> · <a href="/chi-sono">Chi sono</a><!--statistiche--> · <a href="/privacy">Privacy del sito</a><!--/statistiche--></span>
       <span>Le stime di PreApe sono preliminari e non sostituiscono l'Attestato di Prestazione Energetica.</span>
-      <a href="/app/">Accedi</a>
+      <a href="/app/" data-umami-event="Accedi" data-umami-event-posizione="piè di pagina">Accedi</a>
     </div>
   </footer>
 </body>

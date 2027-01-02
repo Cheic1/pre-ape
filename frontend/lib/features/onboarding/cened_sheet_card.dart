@@ -160,29 +160,30 @@ class _CenedSheetCardState extends ConsumerState<CenedSheetCard> {
           ],
           if (sheet != null) ..._sheetBody(sheet),
           const SizedBox(height: AppSpacing.md),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              OutlinedButton.icon(
-                key: const ValueKey('cened_xml_2.0'),
-                onPressed: _xmlBusy ? null : () => _downloadXml('2.0'),
-                icon: const Icon(Icons.code, size: 18),
-                label: const Text('Scarica XML CENED 2.0'),
-              ),
-              OutlinedButton.icon(
-                key: const ValueKey('cened_xml_1.2'),
-                onPressed: _xmlBusy ? null : () => _downloadXml('1.2'),
-                icon: const Icon(Icons.code, size: 18),
-                label: const Text('Scarica XML CENED 1.2 (formato precedente)'),
-              ),
-            ],
+          FilledButton.icon(
+            key: const ValueKey('cened_xml_1.2'),
+            onPressed: _xmlBusy ? null : () => _downloadXml('1.2'),
+            icon: const Icon(Icons.download, size: 18),
+            label: const Text('Scarica il file per CENED (formato 1.2)'),
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'File .zip da importare in CENED+2.0: il formato 1.2 con File → '
-            'Importa file XML 1.2, il 2.0 con File → Importa file XML. Il '
-            'calcolo dell\'APE resta a carico di CENED.',
+            'File .zip da importare in CENED+2.0 con File → Importa file XML '
+            '1.2. Il calcolo dell\'APE resta a carico di CENED.',
+            style: AppTextStyles.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextButton.icon(
+            key: const ValueKey('cened_xml_2.0'),
+            onPressed: _xmlBusy ? null : () => _downloadXml('2.0'),
+            icon: const Icon(Icons.code, size: 18),
+            label: const Text('Scarica anche il formato 2.0'),
+          ),
+          Text(
+            'Attenzione: CENED+2.0 rifiuta questo file, perché accetta solo i '
+            'file 2.0 creati dal suo motore di calcolo. Serve solo per '
+            'consultare i dati.',
+            key: const ValueKey('cened_xml_2.0_note'),
             style: AppTextStyles.bodySmall,
           ),
         ],

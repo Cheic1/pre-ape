@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pre_ape/core/constants/app_colors.dart';
 import 'package:pre_ape/core/constants/app_text_styles.dart';
 import 'package:pre_ape/core/constants/app_spacing.dart';
+import 'package:pre_ape/features/auth/auth_provider.dart';
+import 'package:pre_ape/features/onboarding/draft_store.dart';
+import 'package:pre_ape/features/onboarding/survey_autosave.dart';
 import 'package:pre_ape/features/onboarding/survey_provider.dart';
 import 'package:pre_ape/features/widgets/energy_gauge.dart';
 import 'package:pre_ape/features/onboarding/step1_general_data.dart';
@@ -13,11 +16,64 @@ import 'package:pre_ape/features/onboarding/step5_photos.dart';
 import 'package:pre_ape/features/onboarding/step6_results.dart';
 import 'package:pre_ape/features/onboarding/survey_save.dart';
 
-class OnboardingPage extends ConsumerWidget {
+class OnboardingPage extends ConsumerStatefulWidget {
   const OnboardingPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<OnboardingPage> createState() => _OnboardingPageState();
+}
+
+class _OnboardingPageState extends ConsumerState<OnboardingPage>
+    with WidgetsBindingObserver {
+  /// null in modalità amministratore o senza sessione: si salva solo a mano.
+  SurveyAutosave? _autosave;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final user = ref.read(authProvider).user;
+    if (user != null && editsOwnSurvey(ref)) {
+      _autosave = SurveyAutosave(
+        survey: ref.read(surveyProvider),
+        api: ref.read(apiClientProvider),
+        store: ref.read(draftStoreProvider),
+        userId: user.id,
+        onConflict: _onConflict,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _autosave?.dispose();
+    super.dispose();
+  }
+
+  /// Pagina in secondo piano o in chiusura (telefono bloccato, altra app).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) return;
+    _autosave?.writeDraft();
+    if (state != AppLifecycleState.inactive) _autosave?.saveNow();
+  }
+
+  Future<void> _onConflict() async {
+    if (!mounted) return;
+    final choice = await resolveConflict(context, ref);
+    if (choice != null) _autosave?.resume();
+  }
+
+  /// "Salva" a mano, anche dopo un conflitto lasciato in sospeso.
+  Future<bool> _save() async {
+    final saved = await saveSurvey(context, ref);
+    if (saved) _autosave?.resume();
+    return saved;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final notifier = ref.watch(surveyProvider);
     final survey = notifier.data;
     final currentStep = notifier.currentStep;
@@ -34,7 +90,11 @@ class OnboardingPage extends ConsumerWidget {
             _buildHeader(context, ref, survey, currentStep),
             _buildStepIndicator(ref, currentStep),
             Expanded(
-              child: _buildStepContent(context, ref, currentStep),
+              // Un'altra versione caricata = campi di testo da ricreare.
+              child: KeyedSubtree(
+                key: ValueKey('session_${notifier.session}'),
+                child: _buildStepContent(context, ref, currentStep),
+              ),
             ),
           ],
         ),
@@ -52,35 +112,52 @@ class OnboardingPage extends ConsumerWidget {
       navigator.pop();
       return;
     }
-    final saved = await saveSurvey(context, ref);
-    if (saved) {
+    if (await _save()) {
       navigator.pop();
       return;
     }
-    if (!context.mounted || !navigator.canPop()) return;
-    final discard = await showDialog<bool>(
+    // Sessione scaduta (wizard già chiuso) o altra versione appena aperta.
+    if (!context.mounted || !navigator.canPop() || !notifier.dirty) return;
+    final kept = await _autosave?.writeDraft();
+    if (!context.mounted) return;
+    final leave = await showDialog<_Leave>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
         title: const Text('Uscire senza salvare?'),
-        content: const Text(
-            'Il salvataggio non è riuscito: le modifiche andranno perse.'),
+        content: Text(switch (kept) {
+          true => 'Il salvataggio sul server non è riuscito. Le modifiche '
+              'restano su questo dispositivo: le ritrovi nell\'elenco dei '
+              'sopralluoghi.',
+          false => 'Il salvataggio sul server non è riuscito. I dati restano su '
+              'questo dispositivo, ma le ultime foto non ci stanno: uscendo '
+              'si perdono.',
+          null => 'Il salvataggio non è riuscito: le modifiche andranno perse.',
+        }),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
+            onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Resta'),
           ),
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Esci', style: TextStyle(color: AppColors.error)),
+            key: const ValueKey('exit_discard'),
+            onPressed: () => Navigator.of(ctx).pop(_Leave.discard),
+            child: Text(kept == null ? 'Esci' : 'Elimina le modifiche',
+                style: const TextStyle(color: AppColors.error)),
           ),
+          if (kept != null)
+            FilledButton(
+              key: const ValueKey('exit_keep'),
+              onPressed: () => Navigator.of(ctx).pop(_Leave.keep),
+              child: const Text('Esci e tieni la bozza'),
+            ),
         ],
       ),
     );
-    if (discard == true) {
-      ref.read(surveyProvider).startNew(); // drop the unsaved state
-      navigator.pop();
-    }
+    if (leave == null) return;
+    if (leave == _Leave.keep) _autosave?.stop(); // la bozza locale resta
+    notifier.startNew(); // drop the unsaved state
+    navigator.pop();
   }
 
   Widget _buildHeader(
@@ -120,7 +197,9 @@ class OnboardingPage extends ConsumerWidget {
                 Text(
                   [
                     survey.status == 'completed' ? 'Completato' : 'Bozza',
-                    if (survey.result != null)
+                    if (survey.result?.hasClass == false)
+                      'mancano dati'
+                    else if (survey.result != null)
                       'EP ${survey.result!.epGlNren.toStringAsFixed(0)} kWh/m²a',
                     if (survey.estimating) 'calcolo…',
                   ].join(' · '),
@@ -128,13 +207,33 @@ class OnboardingPage extends ConsumerWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+                if (_autosave case final autosave?)
+                  ListenableBuilder(
+                    listenable: autosave,
+                    builder: (_, __) => Text(
+                      autosave.status.label,
+                      key: const ValueKey('autosave_status'),
+                      style: AppTextStyles.bodySmall.copyWith(
+                        color: switch (autosave.status) {
+                          AutosaveStatus.offline ||
+                          AutosaveStatus.expired ||
+                          AutosaveStatus.failed ||
+                          AutosaveStatus.conflict =>
+                            AppColors.warning,
+                          _ => null,
+                        },
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
               ],
             ),
           ),
           IconButton(
             key: const ValueKey('wizard_save'),
             tooltip: 'Salva bozza',
-            onPressed: saving ? null : () => saveSurvey(context, ref),
+            onPressed: saving ? null : _save,
             icon: saving
                 ? const SizedBox(
                     width: 20,
@@ -197,6 +296,8 @@ class OnboardingPage extends ConsumerWidget {
     };
   }
 }
+
+enum _Leave { keep, discard }
 
 class _StepDot extends StatelessWidget {
   final int step;

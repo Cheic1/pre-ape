@@ -38,6 +38,13 @@ class AppTheme {
       hintStyle: AppTextStyles.bodyMedium,
     ),
     
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+      ),
+    ),
+
     sliderTheme: SliderThemeData(
       trackShape: const RoundedRectSliderTrackShape(),
       trackHeight: 6,

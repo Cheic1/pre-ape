@@ -456,6 +456,7 @@ class TestSurveyResults:
             square_meters=100.0,
             avg_height=2.7,
             heating_type="Pompa di Calore",
+            building={"tipologia": "appartamento", "anno_costruzione": 1975},
         )
         response = client.get(f"/api/v1/surveys/{survey_id}/results", headers=headers)
         assert response.status_code == 200
