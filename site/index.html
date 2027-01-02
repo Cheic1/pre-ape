@@ -187,6 +187,26 @@
       </div>
     </section>
 
+    <!--numeri-pubblici-->
+    <section id="numeri" class="section section--alt" hidden>
+      <div class="wrap">
+        <h2>Il sito in numeri</h2>
+        <p class="section__lead">Le visite a questo sito negli ultimi <span data-visite="giorni">30</span> giorni, contate senza cookie e senza dati personali.</p>
+        <dl class="visite">
+          <div class="visite__tile"><dt>Visitatori</dt><dd data-visite="visitatori">–</dd></div>
+          <div class="visite__tile"><dt>Pagine viste</dt><dd data-visite="pagine_viste">–</dd></div>
+          <div class="visite__tile"><dt>Clic su «Accedi»</dt><dd data-visite="clic_accedi">–</dd></div>
+        </dl>
+        <div class="provenienze" data-visite="blocco-provenienze" hidden>
+          <h3>Da dove arrivano le visite</h3>
+          <ul class="provenienze__lista" data-visite="provenienze"></ul>
+        </div>
+        <p class="visite__nota">Aggiornato <span data-visite="aggiornato_il"></span>. Dati aggregati raccolti con Umami, vedi la <a href="/privacy">privacy del sito</a>.</p>
+      </div>
+    </section>
+    <script defer src="/numeri.js"></script>
+    <!--/numeri-pubblici-->
+
     <section class="final">
       <div class="wrap final__inner">
         <h2>Hai già un account?</h2>

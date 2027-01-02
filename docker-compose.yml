@@ -33,6 +33,9 @@ services:
       UMAMI_SCRIPT_URL: ${UMAMI_SCRIPT_URL:-}
       UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
       GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
+      # Numeri pubblici delle visite sulla home (link di condivisione di Umami)
+      UMAMI_SHARE_ID: ${UMAMI_SHARE_ID:-}
+      UMAMI_API_URL: ${UMAMI_API_URL:-}
       # Agente LLM opzionale (consulente interventi + planimetria, vedi .env.example)
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_MODEL: ${LLM_MODEL:-}

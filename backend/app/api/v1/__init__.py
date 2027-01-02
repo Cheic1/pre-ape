@@ -24,6 +24,11 @@ Authentication
   Missing/invalid/expired token -> 401 + WWW-Authenticate: Bearer.
   /auth/* is rate limited: AUTH_RATE_LIMIT_PER_MINUTE per client IP per 60 s -> 429.
 
+Presentation site (public, no auth)
+  GET /api/v1/sito/statistiche -> 200 {giorni, visitatori, visite, pagine_viste,
+      clic_accedi, provenienze: [{nome, visite}], aggiornato_il}
+      (404 when UMAMI_SHARE_ID is not set, 503 when Umami is unreachable)
+
 Resource: Survey (JSON)
   {id: uuid, title?, client_name?, notes?, address?, latitude?, longitude?,
    square_meters?, avg_height?, climate_zone?, wall_thickness?, window_frame?,
@@ -872,8 +877,9 @@ async def resolve_comune(
 
 
 # Sub-routers (imported last: they depend on get_db / get_current_user above).
-from app.api.v1 import admin, cened, documents  # noqa: E402
+from app.api.v1 import admin, cened, documents, sito  # noqa: E402
 
 router.include_router(documents.router)
 router.include_router(admin.router)
 router.include_router(cened.router)
+router.include_router(sito.router)

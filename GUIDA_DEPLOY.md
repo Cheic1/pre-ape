@@ -75,6 +75,13 @@ docker compose up -d --build
   `UMAMI_WEBSITE_ID`. Partono solo se c'è anche `SITE_CONTACT_EMAIL`, perché la
   pagina `/privacy` deve indicare un contatto. Contano visite, provenienza,
   campagne (`?utm_source=linkedin&utm_campaign=...`) e clic su «Accedi».
+- Numeri delle visite sulla home (sezione «Il sito in numeri», facoltativa):
+  in Umami apri il sito → Modifica → Condividi, crea un link di condivisione e
+  metti il codice finale dell'indirizzo (`…/share/<codice>`) in `UMAMI_SHARE_ID`.
+  Il server legge solo i totali degli ultimi 30 giorni (visitatori, pagine
+  viste, clic su «Accedi», canali di provenienza) e li aggiorna ogni 15 minuti.
+  Se il container app non raggiunge Umami all'indirizzo di `UMAMI_SCRIPT_URL`,
+  imposta `UMAMI_API_URL` (es. `http://host.docker.internal:3000`).
 - Google Search Console: aggiungi la proprietà «Prefisso URL», scegli «Tag HTML»
   e metti il codice in `GOOGLE_SITE_VERIFICATION`. La mappa è `/sitemap.xml`.
 - Sopravvive ai riavvii (`restart: unless-stopped`); dati nel volume `pgdata`.

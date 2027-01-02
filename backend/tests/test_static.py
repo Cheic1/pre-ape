@@ -220,3 +220,36 @@ def test_demo_page_images_exist_and_tour_matches_the_numbers():
     data = (REPO_SITE / "demo-data.js").read_text(encoding="utf-8")
     assert "classe F, con una spesa stimata di 1.295 €" in page
     assert '"classe": "F",\n  "ep": 144.6,\n  "spesa": 1295' in data
+
+
+def test_public_numbers_section_only_with_a_share_link(tmp_path, monkeypatch):
+    """«Il sito in numeri» (and its line in /privacy) appears only when the
+    statistics are on AND Umami has a share link for the public totals."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "UMAMI_SHARE_ID", "")
+    client = _stats_client(tmp_path, monkeypatch, "info@example.test")
+    assert 'id="numeri"' not in client.get("/").text
+    assert "numeri.js" not in client.get("/").text
+    assert "Il sito in numeri" not in client.get("/privacy").text
+
+    monkeypatch.setattr(settings, "UMAMI_SHARE_ID", "CodiceProva123")
+    client = _load_main(monkeypatch, tmp_path / "static", contact="info@example.test")
+    home = client.get("/").text
+    assert '<section id="numeri" class="section section--alt" hidden>' in home
+    assert '<script defer src="/numeri.js"></script>' in home
+    assert "Il sito in numeri" in client.get("/privacy").text
+
+
+def test_public_numbers_need_the_statistics_switch(tmp_path, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "UMAMI_SHARE_ID", "CodiceProva123")
+    client = _stats_client(tmp_path, monkeypatch, "")  # no contact = statistics off
+    assert 'id="numeri"' not in client.get("/").text
+
+
+def test_repo_site_numbers_script_exists():
+    js = (REPO_SITE / "numeri.js").read_text(encoding="utf-8")
+    assert "/api/v1/sito/statistiche" in js
+    assert "innerHTML" not in js  # values go in with textContent only

@@ -132,6 +132,13 @@ class Settings(BaseSettings):
     # indicare a chi scrivere.
     UMAMI_SCRIPT_URL: str = Field(default="", description="es. https://visite.example.com/script.js")
     UMAMI_WEBSITE_ID: str = Field(default="", description="id del sito in Umami")
+    # Numeri pubblici delle visite sulla home (sezione «Il sito in numeri»):
+    # codice del link di condivisione di Umami (…/share/<codice>), in sola lettura.
+    # Vuoto = sezione nascosta. UMAMI_API_URL serve solo se il container app
+    # deve raggiungere Umami a un indirizzo diverso da quello di UMAMI_SCRIPT_URL
+    # (es. http://host.docker.internal:3000).
+    UMAMI_SHARE_ID: str = Field(default="", description="codice del link di condivisione Umami")
+    UMAMI_API_URL: str = Field(default="", description="indirizzo di Umami visto dal server")
     # Codice del meta tag di verifica di Google Search Console (solo il valore di content)
     GOOGLE_SITE_VERIFICATION: str = Field(default="", description="verifica Search Console")
 
