@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from sqlalchemy import text
 
+from app.core import site_stats
 from app.core.config import settings
 from app.api.v1 import router as api_v1_router
 from app.models.database import Base, engine
@@ -188,6 +189,9 @@ def _render_site_page(raw: str, cfg) -> str:
         )
     else:
         page = re.sub(r"<!--statistiche-->.*?<!--/statistiche-->", "", page, flags=re.S)
+    if not (_site_stats_enabled(cfg) and site_stats.is_configured(cfg)):
+        # public visit numbers ("Il sito in numeri") and their privacy note
+        page = re.sub(r"<!--numeri-pubblici-->.*?<!--/numeri-pubblici-->", "", page, flags=re.S)
     if head:
         page = page.replace("</head>", "  " + "\n  ".join(head) + "\n</head>", 1)
     return page
