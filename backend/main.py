@@ -173,7 +173,8 @@ def _render_site_index(raw: str, contact_email: str) -> str:
 def _render_site_page(raw: str, cfg) -> str:
     """Any page of the presentation site: contact box, visit statistics and
     Search Console tag. Without statistics the <!--statistiche--> parts (link
-    to /privacy) go away and no third request is made by the page."""
+    to /privacy) go away and no third request is made by the page. The
+    <!--ai--> parts stay only while the AI functions are switched on."""
     page = _render_site_index(raw, cfg.SITE_CONTACT_EMAIL)
     head = []
     if cfg.GOOGLE_SITE_VERIFICATION:
@@ -188,6 +189,8 @@ def _render_site_page(raw: str, cfg) -> str:
         )
     else:
         page = re.sub(r"<!--statistiche-->.*?<!--/statistiche-->", "", page, flags=re.S)
+    if not (cfg.LLM_BASE_URL.strip() and cfg.LLM_MODEL.strip()):  # as advisor.is_enabled()
+        page = re.sub(r"<!--ai-->.*?<!--/ai-->", "", page, flags=re.S)
     if head:
         page = page.replace("</head>", "  " + "\n  ".join(head) + "\n</head>", 1)
     return page

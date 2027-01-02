@@ -184,6 +184,37 @@ def test_no_statistics_without_a_contact_for_the_privacy_notice(tmp_path, monkey
     assert client.get("/privacy.html").status_code == 404
 
 
+# "AI" in capitals only: "ai" is an Italian preposition.
+_AI_WORDS = r"\bAI\b|\bLLM\b|(?i:intelligenza artificiale|consulente sugli interventi)"
+
+
+@pytest.mark.parametrize("base_url, model, shown", [
+    ("", "modello", False),  # how the AI is switched off in production
+    ("http://ai.example.test/v1", "", False),
+    ("http://ai.example.test/v1", "modello", True),
+])
+def test_site_mentions_ai_only_when_it_is_on(tmp_path, monkeypatch, base_url, model, shown):
+    import re
+
+    from app.core import advisor
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "LLM_BASE_URL", base_url)
+    monkeypatch.setattr(settings, "LLM_MODEL", model)
+    assert advisor.is_enabled() is shown
+    client = _stats_client(tmp_path, monkeypatch, "info@example.test")
+    for path in ("/", "/demo", "/chi-sono", "/privacy"):
+        body = client.get(path).text
+        found = re.findall(_AI_WORDS, body)
+        assert bool(found) is (shown and path == "/"), (path, found)
+    home = client.get("/").text
+    assert home.count('<article class="card">') == home.count("</article>") == (8 if shown else 7)
+    assert "Visure e planimetrie caricate sono cifrate." in home
+    for script in ("demo.js", "demo-data.js"):
+        text = (REPO_SITE / script).read_text(encoding="utf-8")
+        assert not re.search(_AI_WORDS, text)
+
+
 def test_search_console_tag(tmp_path, monkeypatch):
     from app.core.config import settings
 
